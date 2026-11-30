@@ -19,6 +19,12 @@ firmware and the remtlm telemetry firmware each carry their own version.
 - `hardware/REVISIONS.md`: the three Rev A boards built and bench-tested together with
   0.7.1, with what was learned (INA226 at 0x44 on RK-301; `PTT_SENSE=0` on RK-302 Rev A).
 
+## 2026-11-30 (docs)
+
+- The 0.7.0 notes wrongly said the base Nano didn't need reflashing. It does: a base older
+  than 0.7.0 logs `E:bad packet` for every `$RA`, `$RB` and `$RC`. README bring-up and the
+  0.7.0 entry corrected.
+
 ## 2026-11-25 (overview diagrams)
 
 ### Docs
@@ -42,8 +48,10 @@ firmware and the remtlm telemetry firmware each carry their own version.
   calibration constants after boot and every 5 minutes.
 - Both sensors are found at either I2C address, re-found if they drop out, and reported as
   "not found" every 30 s when missing. `TILT_ENABLE` / `ENV_ENABLE` in `config.h`.
-- Tower image: 73% of flash, 62% of RAM (80% / 65% with the top-box INA226). Base and
-  supply-box behavior unchanged (both accept and forward the new packets).
+- Tower image: 73% of flash, 62% of RAM (80% / 65% with the top-box INA226).
+- **Reflash the base** with 0.7.0 or later: older base firmware rejects `$RA`, `$RB` and
+  `$RC` as bad packets. (Corrected 2026-11-30: this entry first said the base needed no
+  reflash.) The supply box ignores the new packets either way.
 
 ### Host
 - Elevation from the raw axes (independent of the plate's roll), with a one-time
