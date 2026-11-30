@@ -159,14 +159,13 @@ class CloudUploader:
         files = archive.pending()
         for path in files:
             try:
-                mtime = path.stat().st_mtime
                 body = path.read_bytes()
             except OSError as exc:
                 log.warning("cloud: environment archive: %s", exc)
                 continue
             if not await self._put(ARCHIVE_PREFIX + path.name, body.decode("utf-8", "replace")):
                 return False
-            archive.mark_uploaded(path, mtime)
+            archive.mark_uploaded(path, len(body))
         if files or not self._last_archive:
             return await self._put(ARCHIVE_PREFIX + "index.html", archive.index_html())
         return True

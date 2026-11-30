@@ -159,7 +159,7 @@ def test_archive_one_row_per_box_per_minute(tmp_path):
     assert by_box["psu"][0] == time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(t0))
     # upload bookkeeping survives a restart
     assert a.pending() == [path]
-    a.mark_uploaded(path, path.stat().st_mtime)
+    a.mark_uploaded(path, path.stat().st_size)
     assert a.pending() == []
     b = EnvArchive(tmp_path / "arch")
     assert b.pending() == []

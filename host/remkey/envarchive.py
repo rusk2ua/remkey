@@ -105,15 +105,18 @@ class EnvArchive:
         return self._uploaded
 
     def pending(self, limit: int = 8) -> list[Path]:
-        """Day files changed since they were last uploaded, oldest first (a backlog
-        drains a few files per round)."""
+        """Day files that have grown since they were last uploaded, oldest first (a
+        backlog drains a few files per round). The files only ever get rows appended,
+        so the size says whether one changed; a file's modification time can stay the
+        same across two quick writes on some file systems."""
         up = self._load_uploaded()
-        out = [p for p in self.days() if up.get(p.name, -1.0) < p.stat().st_mtime]
+        out = [p for p in self.days() if up.get(p.name) != p.stat().st_size]
         return out[:limit]
 
-    def mark_uploaded(self, path: Path, mtime: float) -> None:
+    def mark_uploaded(self, path: Path, size: int) -> None:
+        """size: the file's size when it was read for the upload."""
         up = self._load_uploaded()
-        up[path.name] = mtime
+        up[path.name] = size
         try:
             (self.dir / UPLOADED).write_text(json.dumps(up, indent=0, sort_keys=True), encoding="utf-8")
         except OSError as exc:
