@@ -18,9 +18,24 @@ each board's silkscreen and uses them in the fab-file names
 
 | Part number | Board | Current rev | Ordered | Tag |
 |---|---|---|---|---|
-| RK-301 | Supply box (tower base, Hammond 1590B) | A | Rev A: JLCPCB, 2026-11 | `RK-301-revA` |
+| RK-301 | Supply box (tower base, Hammond 1590B) | B | Rev A: JLCPCB, 2026-11. Rev B: no | `RK-301-revA` |
 | RK-302 | Tower top (Hammond 1590B) | B | Rev A: JLCPCB, 2026-11. Rev B: no | `RK-302-revA` |
 | RK-303 | Shack base (USB, no box) | A | Rev A: JLCPCB, 2026-11 | `RK-303-revA` |
+
+## RK-301 Rev B (2026-11)
+
+Not yet ordered. Changes from Rev A:
+
+- **Box air sensor (BME280), 3.3 V I2C.** In the free space above the Nano: a BSS138
+  4-channel shifter in two 1x6 sockets (U4 LV row, U5 HV row, rotated 180° like the
+  tower's), an AMS1117-3.3 module in a 1x3 socket (U6), and a 1x4 header J2 "AIR"
+  (SDA, SCL, 3V3, GND from the square pad; the same order as RK-302 Rev B's J3). Only the
+  shifter's channels 3 and 4 are used: HV3 SDA and HV4 SCL on the Nano's A4/A5 bus, which
+  the INA226 shares. Needs supply-box firmware remtlm 0.8.0 or later.
+- The part number and title moved to the top left, above the INA226 module, to make room.
+- DRC: as Rev A (library-path notes only). 0 unconnected pads, every pad on its net.
+- A Rev A board gets the same sensor with the shifter and regulator wired by hand
+  (docs/img/remtlm-psu-air-schematic.svg; README section 9).
 
 ## RK-302 Rev B (2026-11)
 

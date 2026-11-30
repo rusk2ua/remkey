@@ -23,6 +23,9 @@
 //   - reads an INA226 every 10 ms: supply output voltage and current into the tower
 //     cable through a high-side shunt (min / max / average per interval)
 //   - reads one DS18B20 (box temperature)
+//   - optional (ENV_ENABLE, 0.8.0+): a BME280 in the box, sent raw as $RE every 10 s,
+//     with its calibration constants ($RF) after boot and every 5 min, right behind
+//     a $RS in its slot
 //   - listens on the LoRa channel and sends a $RS packet ~60 ms after each tower
 //     $RT, in the gap before the tower's next packet; with no tower heard for
 //     3.5 s it sends every 2 s on its own
@@ -50,7 +53,7 @@
 #define HAS_INA226  ((REMTLM_ROLE == ROLE_TOWER && PWR_ENABLE) || REMTLM_ROLE == ROLE_PSU)
 #define TEMP_PROBES (REMTLM_ROLE == ROLE_PSU ? 1 : 2)
 #define HAS_TILT    (REMTLM_ROLE == ROLE_TOWER && TILT_ENABLE)
-#define HAS_ENV     (REMTLM_ROLE == ROLE_TOWER && ENV_ENABLE)
+#define HAS_ENV     ((REMTLM_ROLE == ROLE_TOWER || REMTLM_ROLE == ROLE_PSU) && ENV_ENABLE)
 #define HAS_WIRE    (HAS_INA226 || HAS_TILT || HAS_ENV)
 
 #if HAS_SENSORS
@@ -61,7 +64,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "0.7.1"
+#define FW_VERSION "0.8.0"
 
 SoftwareSerial loraSerial(PIN_E220_TXD, PIN_E220_RXD);   // (rx, tx) from the Nano's side
 LoRa_E220 e220(&loraSerial, PIN_E220_AUX, PIN_E220_M0, PIN_E220_M1);
@@ -358,6 +361,139 @@ static void pwrSetup() {
 }
 #endif
 
+#if HAS_ENV
+// ===========================================================================
+// Box environment: BME280 (or BMP280), TOWER and PSU
+// ===========================================================================
+// A forced-mode measurement every ENV_PERIOD_MS (x1 oversampling, ~10 ms), read
+// 50 ms later. Raw values go out as $RB (tower) or $RE (supply box); the calibration
+// constants as $RC (tower) or $RF (supply box).
+#if REMTLM_ROLE == ROLE_TOWER
+#define ENV_DATA_TYPE 'B'
+#define ENV_CAL_TYPE  'C'
+#else
+#define ENV_DATA_TYPE 'E'
+#define ENV_CAL_TYPE  'F'
+#endif
+static uint8_t envAddr = 0, envChip = 0, envFails = 0, rbSeq = 0;
+static uint8_t envCal[TLM_CAL_BYTES];
+static bool envBusy = false, envNew = false, envCalDue = false;
+static uint32_t envNext = 0, envRetry = 0, envT0 = 0, envCalAt = 0, envMissingAt = 0;
+static uint32_t envP = 0, envT = 0;
+static uint16_t envH = 0;
+
+static bool envInit() {
+  static const uint8_t addrs[2] = {0x76, 0x77};   // SDO low, high
+  for (uint8_t i = 0; i < 2; i++) {
+    uint8_t a = addrs[i], id = 0;
+    if (!regRead(a, 0xD0, &id, 1) || (id != 0x60 && id != 0x58)) continue;
+    if (!regRead(a, 0x88, envCal, 26)) continue;
+    if (id == 0x60) {
+      if (!regRead(a, 0xE1, envCal + 26, 7)) continue;
+    } else {
+      memset(envCal + 26, 0, 7);
+    }
+    if (!regWrite(a, 0xF5, 0x00)) continue;      // no IIR filter, no standby timing
+    envAddr = a;
+    envChip = id;
+    envFails = 0;
+    envBusy = false;
+    envCalDue = true;
+    return true;
+  }
+  return false;
+}
+
+static void envFail(uint32_t now) {
+  envBusy = false;
+  if (++envFails >= SENSOR_FAIL_LIMIT) {
+    envAddr = 0;
+    envRetry = now + SENSOR_RETRY_MS;
+    Serial.println(F("I:BME280 not answering"));
+  }
+}
+
+static void serviceEnv(uint32_t now) {
+  if (!envAddr) {
+    if ((int32_t)(now - envRetry) >= 0) {
+      envRetry = now + SENSOR_RETRY_MS;
+      if (envInit()) Serial.println(envChip == 0x60 ? F("I:BME280 ok") : F("I:BMP280 ok (no humidity)"));
+    }
+    return;
+  }
+  if (!envBusy) {
+    if ((int32_t)(now - envNext) < 0) return;
+    envNext = now + ENV_PERIOD_MS;
+    // humidity oversampling first (it takes effect at the ctrl_meas write), then
+    // temperature x1, pressure x1, forced mode
+    if ((envChip == 0x60 && !regWrite(envAddr, 0xF2, 0x01)) || !regWrite(envAddr, 0xF4, 0x25)) {
+      envFail(now);
+      return;
+    }
+    envBusy = true;
+    envT0 = now;
+    return;
+  }
+  if (now - envT0 < 50) return;
+  envBusy = false;
+  uint8_t b[8];
+  uint8_t n = envChip == 0x60 ? 8 : 6;
+  if (!regRead(envAddr, 0xF7, b, n)) {
+    envFail(now);
+    return;
+  }
+  envFails = 0;
+  envP = ((uint32_t)b[0] << 12) | ((uint32_t)b[1] << 4) | (b[2] >> 4);
+  envT = ((uint32_t)b[3] << 12) | ((uint32_t)b[4] << 4) | (b[5] >> 4);
+  envH = envChip == 0x60 ? (uint16_t)(((uint16_t)b[6] << 8) | b[7]) : 0;
+  envNew = true;
+}
+
+static void envSetup() {
+  i2cBegin();
+  if (envInit()) Serial.println(envChip == 0x60 ? F("I:BME280 ok") : F("I:BMP280 ok (no humidity)"));
+  else Serial.println(F("I:BME280 not found"));
+  envRetry = millis() + SENSOR_RETRY_MS;
+  envNext = millis() + 1000;
+}
+
+// The calibration when due, a new reading, or "not found". The tower sends these
+// just before a $RT. The supply box sends them after its $RS, in its slot, and at
+// most one of them per slot (calAlone: the calibration goes alone; the reading waits
+// for the next slot), so the slot stays short.
+static void reportEnv(uint32_t now, bool calAlone) {
+  char buf[TLM_MAX_LINE];
+  if (envAddr && (envCalDue || now - envCalAt >= ENV_CAL_PERIOD_MS)) {
+    int n = tlmFormatEnvCalType(buf, sizeof(buf), ENV_CAL_TYPE, envChip, envCal, CALLSIGN);
+    if (n > 0) loraSend(buf, n);
+    envCalDue = false;
+    envCalAt = now;
+    if (calAlone) return;
+  }
+  EnvData d;
+  d.call = CALLSIGN;
+  if (envAddr && envNew) {
+    envNew = false;
+    d.pRaw = envP;
+    d.tRaw = envT;
+    d.hRaw = envH;
+    d.chip = envChip;
+    d.ok = 1;
+  } else if (!envAddr && (envMissingAt == 0 || now - envMissingAt >= SENSOR_MISSING_MS)) {
+    envMissingAt = now ? now : 1;
+    d.pRaw = d.tRaw = 0;
+    d.hRaw = 0;
+    d.chip = 0;
+    d.ok = 0;
+  } else {
+    return;
+  }
+  d.seq = rbSeq++;
+  int n = tlmFormatEnvType(buf, sizeof(buf), ENV_DATA_TYPE, &d);
+  if (n > 0) loraSend(buf, n);
+}
+#endif
+
 #if REMTLM_ROLE != ROLE_TOWER
 // ===========================================================================
 // LoRa line receiver (PSU and BASE). Returns a complete, checksum-valid line
@@ -628,116 +764,6 @@ static void reportTilt(uint32_t now) {
 static bool tiltLive(uint32_t) { return false; }
 #endif
 
-#if HAS_ENV
-// --- Box environment: BME280 (or BMP280) -----------------------------------------
-// A forced-mode measurement every ENV_PERIOD_MS (x1 oversampling, ~10 ms), read
-// 50 ms later. Raw values go out as $RB; the calibration constants as $RC.
-static uint8_t envAddr = 0, envChip = 0, envFails = 0, rbSeq = 0;
-static uint8_t envCal[TLM_CAL_BYTES];
-static bool envBusy = false, envNew = false, envCalDue = false;
-static uint32_t envNext = 0, envRetry = 0, envT0 = 0, envCalAt = 0, envMissingAt = 0;
-static uint32_t envP = 0, envT = 0;
-static uint16_t envH = 0;
-
-static bool envInit() {
-  static const uint8_t addrs[2] = {0x76, 0x77};   // SDO low, high
-  for (uint8_t i = 0; i < 2; i++) {
-    uint8_t a = addrs[i], id = 0;
-    if (!regRead(a, 0xD0, &id, 1) || (id != 0x60 && id != 0x58)) continue;
-    if (!regRead(a, 0x88, envCal, 26)) continue;
-    if (id == 0x60) {
-      if (!regRead(a, 0xE1, envCal + 26, 7)) continue;
-    } else {
-      memset(envCal + 26, 0, 7);
-    }
-    if (!regWrite(a, 0xF5, 0x00)) continue;      // no IIR filter, no standby timing
-    envAddr = a;
-    envChip = id;
-    envFails = 0;
-    envBusy = false;
-    envCalDue = true;
-    return true;
-  }
-  return false;
-}
-
-static void envFail(uint32_t now) {
-  envBusy = false;
-  if (++envFails >= SENSOR_FAIL_LIMIT) {
-    envAddr = 0;
-    envRetry = now + SENSOR_RETRY_MS;
-    Serial.println(F("I:BME280 not answering"));
-  }
-}
-
-static void serviceEnv(uint32_t now) {
-  if (!envAddr) {
-    if ((int32_t)(now - envRetry) >= 0) {
-      envRetry = now + SENSOR_RETRY_MS;
-      if (envInit()) Serial.println(envChip == 0x60 ? F("I:BME280 ok") : F("I:BMP280 ok (no humidity)"));
-    }
-    return;
-  }
-  if (!envBusy) {
-    if ((int32_t)(now - envNext) < 0) return;
-    envNext = now + ENV_PERIOD_MS;
-    // humidity oversampling first (it takes effect at the ctrl_meas write), then
-    // temperature x1, pressure x1, forced mode
-    if ((envChip == 0x60 && !regWrite(envAddr, 0xF2, 0x01)) || !regWrite(envAddr, 0xF4, 0x25)) {
-      envFail(now);
-      return;
-    }
-    envBusy = true;
-    envT0 = now;
-    return;
-  }
-  if (now - envT0 < 50) return;
-  envBusy = false;
-  uint8_t b[8];
-  uint8_t n = envChip == 0x60 ? 8 : 6;
-  if (!regRead(envAddr, 0xF7, b, n)) {
-    envFail(now);
-    return;
-  }
-  envFails = 0;
-  envP = ((uint32_t)b[0] << 12) | ((uint32_t)b[1] << 4) | (b[2] >> 4);
-  envT = ((uint32_t)b[3] << 12) | ((uint32_t)b[4] << 4) | (b[5] >> 4);
-  envH = envChip == 0x60 ? (uint16_t)(((uint16_t)b[6] << 8) | b[7]) : 0;
-  envNew = true;
-}
-
-// Just before a $RT: the calibration when due, a new reading, or "not found".
-static void reportEnv(uint32_t now) {
-  char buf[TLM_MAX_LINE];
-  if (envAddr && (envCalDue || now - envCalAt >= ENV_CAL_PERIOD_MS)) {
-    int n = tlmFormatEnvCal(buf, sizeof(buf), envChip, envCal, CALLSIGN);
-    if (n > 0) loraSend(buf, n);
-    envCalDue = false;
-    envCalAt = now;
-  }
-  EnvData d;
-  d.call = CALLSIGN;
-  if (envAddr && envNew) {
-    envNew = false;
-    d.pRaw = envP;
-    d.tRaw = envT;
-    d.hRaw = envH;
-    d.chip = envChip;
-    d.ok = 1;
-  } else if (!envAddr && (envMissingAt == 0 || now - envMissingAt >= SENSOR_MISSING_MS)) {
-    envMissingAt = now ? now : 1;
-    d.pRaw = d.tRaw = 0;
-    d.hRaw = 0;
-    d.chip = 0;
-    d.ok = 0;
-  } else {
-    return;
-  }
-  d.seq = rbSeq++;
-  int n = tlmFormatEnv(buf, sizeof(buf), &d);
-  if (n > 0) loraSend(buf, n);
-}
-#endif
 
 #if PWR_ENABLE
 static void sendPower(uint16_t seqForPacket) {
@@ -762,7 +788,7 @@ static void sendPower(uint16_t seqForPacket) {
 // the supply box's slot follows the $RT, so nothing else may land in it.
 static void sendReport(uint32_t now) {
 #if HAS_ENV
-  reportEnv(now);
+  reportEnv(now, false);
 #endif
 #if HAS_TILT
   reportTilt(now);
@@ -874,18 +900,13 @@ void setup() {
 #if PWR_ENABLE
   pwrSetup();
 #endif
-#if HAS_TILT || HAS_ENV
-  i2cBegin();
-#endif
 #if HAS_TILT
+  i2cBegin();
   Serial.println(tiltInit() ? F("I:ADXL355 ok") : F("I:ADXL355 not found"));
   tiltRetry = millis() + SENSOR_RETRY_MS;
 #endif
 #if HAS_ENV
-  if (envInit()) Serial.println(envChip == 0x60 ? F("I:BME280 ok") : F("I:BMP280 ok (no humidity)"));
-  else Serial.println(F("I:BME280 not found"));
-  envRetry = millis() + SENSOR_RETRY_MS;
-  envNext = millis() + 1000;
+  envSetup();
 #endif
 #if XV_SERIAL_ENABLE
   xvSerial.begin(XV_BAUD);
@@ -982,6 +1003,9 @@ static void sendSupply(uint32_t now) {
   d.call = CALLSIGN;
   int n = tlmFormatSupply(buf, sizeof(buf), &d);
   if (n > 0) loraSend(buf, n);
+#if HAS_ENV
+  reportEnv(now, true);      // box air ($RE / $RF) right behind the $RS
+#endif
   lastSend = now;
 }
 
@@ -993,6 +1017,9 @@ void setup() {
   configureLora();
   tempSetup();
   pwrSetup();
+#if HAS_ENV
+  envSetup();
+#endif
   lastSend = millis();
 }
 
@@ -1000,7 +1027,12 @@ void loop() {
   uint32_t now = millis();
   // AUX goes low a few ms before the E220 passes a received packet to the Nano,
   // and stays low until it's done: no I2C while those bytes arrive.
-  if (digitalRead(PIN_E220_AUX) == HIGH) servicePower(now);
+  if (digitalRead(PIN_E220_AUX) == HIGH) {
+    servicePower(now);
+#if HAS_ENV
+    serviceEnv(now);
+#endif
+  }
 
   const char *ln = loraReadLine();
   if (ln && strncmp(ln, "$RT,", 4) == 0) {      // tower readings just ended: our slot follows
@@ -1077,7 +1109,8 @@ void loop() {
   if (rxRssiNew) {           // R:tower,-87 or R:psu,-92
     rxRssiNew = false;
     Serial.print(F("R:"));
-    Serial.print(rxRssiTag[1] == 'S' ? F("psu") : F("tower"));
+    char t = rxRssiTag[1];   // the supply box sends $RS, $RE and $RF
+    Serial.print(t == 'S' || t == 'E' || t == 'F' ? F("psu") : F("tower"));
     Serial.print(',');
     Serial.println(rxRssiDbm);
   }

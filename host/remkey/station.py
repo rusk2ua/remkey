@@ -17,13 +17,18 @@ import math
 import sys
 import time
 from collections import deque
+from pathlib import Path
 
 from . import protocol as P
 from .config import StationConfig, load_station
 from .dashboard import Dashboard, Extremes, History
+from .envarchive import EnvArchive
 from .sensors import Bme280Cal, Elevation, adxl_temp_c, dew_point_c, sea_level_hpa
 from .serial_link import BACK, LOST, FakeLink, KeyerLink, SerialLink
 from .telemetry import (
+    BOX_NAMES,
+    BOX_PSU,
+    BOX_TOWER,
     SRC_BASE,
     CableFit,
     Calibration,
@@ -70,8 +75,8 @@ class TelemetryHub:
 
     Two senders share the LoRa channel: the tower-top box ($RT, $RK and, if it has
     its own INA226, $RP; with its sensors, $RA dish elevation and $RB/$RC box
-    environment) and the supply box at the tower base ($RS). Each has its own link
-    statistics and stale alert.
+    air) and the supply box at the tower base ($RS; with its BME280, $RE/$RF box
+    air). Each has its own link statistics and stale alert.
     """
 
     def __init__(self, cfg: StationConfig, notify):
@@ -107,12 +112,20 @@ class TelemetryHub:
         self.key_since: float | None = None          # MKU key line keyed continuously since
         self.silent_since: float | None = None       # MKU transmitting with the PA silent since
         self.pwr_flags: dict[str, bool] = {}
-        # dish elevation (ADXL355) and box environment (BME280), tower 0.7.0+
+        # dish elevation (ADXL355, tower 0.7.0+) and box air (a BME280 in each box:
+        # tower 0.7.0+, supply box 0.8.0+), keyed by box: "tower", "psu"
         self.elev = Elevation(cfg.elev_axis, cfg.elev_cal, cfg.elev_tc_deg_per_c, cfg.elev_t_ref_c)
         self.dish: dict | None = None                # latest elevation reading
         self.dish_moving = False
-        self.env_cal: Bme280Cal | None = None
-        self.env: dict | None = None                 # latest box air reading
+        self.env_cal: dict[str, Bme280Cal] = {}
+        self.env: dict[str, dict] = {}               # latest box air reading per box
+        self.archive: EnvArchive | None = None       # one row per box per minute, kept for good
+        folder = cfg.env_archive_dir
+        if not folder and cfg.tlm_csv:
+            folder = str(Path(cfg.tlm_csv).parent / "env-archive")
+        if folder:
+            alts = {BOX_TOWER: cfg.env_altitude_m, BOX_PSU: cfg.env_psu_altitude_m}
+            self.archive = EnvArchive(folder, alts)
         self._dish_hist_t = 0.0
         # for the web dashboard
         self.alerts: deque[dict] = deque(maxlen=200)
@@ -316,54 +329,72 @@ class TelemetryHub:
             cal = Bme280Cal.from_bytes(p.chip, p.cal)
         except ValueError:
             return
-        if self.env_cal != cal:
-            log.info("telemetry: box environment sensor calibration received (%s)",
+        if self.env_cal.get(p.box) != cal:
+            log.info("telemetry: %s air sensor calibration received (%s)", BOX_NAMES[p.box],
                      "BME280" if p.chip == 96 else "BMP280, no humidity")
-        self.env_cal = cal
+        self.env_cal[p.box] = cal
 
     def _on_env(self, p: EnvPacket) -> None:
         cfg = self.cfg
         now = time.time()
-        self._flag("dead:env", not p.ok, "box environment sensor (BME280) not answering",
-                   "box environment sensor answering again")
+        box = p.box
+        name = BOX_NAMES[box]
+        sfx = "" if box == BOX_TOWER else "_" + box        # flag keys: env_rh, env_rh_psu, ...
+        self._flag("dead:env" + sfx, not p.ok, f"{name} air sensor (BME280) not answering",
+                   f"{name} air sensor answering again")
         if not p.ok:
-            self.env = {"ok": False, "time": now}
+            self.env[box] = {"ok": False, "time": now}
             return
-        cal = self.env_cal
+        cal = self.env_cal.get(box)
         if cal is None or cal.chip != p.chip:
-            # the tower resends its calibration every 5 minutes
-            self.env = {"ok": True, "waiting": True, "chip": p.chip, "time": now}
+            # each box resends its calibration every 5 minutes
+            self.env[box] = {"ok": True, "waiting": True, "chip": p.chip, "time": now}
             return
         temp, hpa, rh = cal.compensate(p.p_raw, p.t_raw, p.h_raw)
         dew = dew_point_c(temp, rh) if rh is not None else None
         margin = temp - dew if dew is not None else None
-        self.env = {"ok": True, "waiting": False, "chip": p.chip, "temp_c": temp, "hpa": hpa,
-                    "sea_hpa": sea_level_hpa(hpa, temp, cfg.env_altitude_m)
-                    if hpa is not None and cfg.env_altitude_m > 0 else None,
-                    "rh": rh, "dew_c": dew, "margin_c": margin, "time": now}
-        self.history.add_env(now, temp, rh)
-        self.extremes.add("box_air", temp)
-        self.extremes.add("box_rh", rh)
+        alt = cfg.env_altitude_m if box == BOX_TOWER else cfg.env_psu_altitude_m
+        self.env[box] = {"ok": True, "waiting": False, "chip": p.chip, "temp_c": temp, "hpa": hpa,
+                         "sea_hpa": sea_level_hpa(hpa, temp, alt) if hpa is not None and alt > 0 else None,
+                         "rh": rh, "dew_c": dew, "margin_c": margin, "time": now}
+        self.history.add_env(now, box, temp, rh, hpa, dew)
+        key = "box" if box == BOX_TOWER else box                # extremes: box_air, psu_air, ...
+        self.extremes.add(f"{key}_air", temp)
+        self.extremes.add(f"{key}_rh", rh)
+        self.extremes.add(f"{key}_hpa", hpa)
+        if self.archive is not None:
+            self.archive.add(now, box, temp, rh, hpa, dew)
         if rh is not None and cfg.env_rh_warn:
-            on = self.pwr_flags.get("env_rh", False)
-            self._flag("env_rh", rh >= (cfg.env_rh_warn - 5 if on else cfg.env_rh_warn),
-                       f"tower box humidity HIGH: {rh:.0f}% RH at {temp:.1f} C",
-                       f"tower box humidity back to {rh:.0f}% RH")
+            on = self.pwr_flags.get("env_rh" + sfx, False)
+            self._flag("env_rh" + sfx, rh >= (cfg.env_rh_warn - 5 if on else cfg.env_rh_warn),
+                       f"{name} humidity HIGH: {rh:.0f}% RH at {temp:.1f} C",
+                       f"{name} humidity back to {rh:.0f}% RH")
         if margin is not None and cfg.env_dew_margin_c:
-            on = self.pwr_flags.get("env_dew", False)
-            self._flag("env_dew", margin <= (cfg.env_dew_margin_c + 1 if on else cfg.env_dew_margin_c),
-                       f"tower box near CONDENSATION: air {temp:.1f} C, dew point {dew:.1f} C",
-                       f"tower box clear of its dew point again ({margin:.1f} C margin)")
+            on = self.pwr_flags.get("env_dew" + sfx, False)
+            self._flag("env_dew" + sfx, margin <= (cfg.env_dew_margin_c + 1 if on else cfg.env_dew_margin_c),
+                       f"{name} near CONDENSATION: air {temp:.1f} C, dew point {dew:.1f} C",
+                       f"{name} clear of its dew point again ({margin:.1f} C margin)")
+
+    def pressure_trend(self, box: str, hours: float = 3.0) -> float | None:
+        """Pressure change over the last `hours` (hPa), from the chart history: None until
+        there's a reading from about that long ago (within 15 minutes)."""
+        e = self.env.get(box)
+        if not e or e.get("hpa") is None:
+            return None
+        then = self.history.env_at(box, e["time"] - hours * 3600.0, tolerance_s=900.0)
+        return None if then is None else e["hpa"] - then
 
     def _dish_csv(self) -> dict:
         """Latest elevation and box air readings for the CSV row, if they're recent."""
         now = time.time()
         out: dict = {}
-        d, e = self.dish, self.env
+        d = self.dish
         if d and d.get("ok") and now - d["time"] <= 3 * self.cfg.tlm_stale_s:
             out.update(elev_deg=d["deg"], elev_raw_deg=d["raw_deg"], tilt_temp_c=d["temp_c"])
-        if e and e.get("ok") and not e.get("waiting") and now - e["time"] <= 30.0 + self.cfg.tlm_stale_s:
-            out.update(box_air_c=e["temp_c"], box_rh=e["rh"], box_hpa=e["hpa"])
+        for box, key in ((BOX_TOWER, "box"), (BOX_PSU, "psu")):
+            e = self.env.get(box)
+            if e and e.get("ok") and not e.get("waiting") and now - e["time"] <= 30.0 + self.cfg.tlm_stale_s:
+                out.update({f"{key}_air_c": e["temp_c"], f"{key}_rh": e["rh"], f"{key}_hpa": e["hpa"]})
         return out
 
     def _on_power(self, raw: PowerPacket) -> None:

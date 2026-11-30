@@ -122,7 +122,8 @@
 #define PWR_FAIL_LIMIT   5        // consecutive failed reads before it counts as not answering
 
 // ---------------------------------------------------------------------------
-// Dish elevation and box environment (TOWER). Both sensors are 3.3 V parts on I2C
+// Dish elevation and box environment (TOWER; box environment on the PSU too). Both
+// sensors are 3.3 V parts on I2C
 // (A4/A5), through the 3.3 V side of the level shifter: channels 3 and 4 of the
 // RK-302 Rev B's shifter and its sensor header, or the sensor board for a Rev A
 // (docs/prototype). The tower sends raw readings; the shack PC turns them into
@@ -130,7 +131,9 @@
 // so recalibrating never needs a reflash.
 //   TILT_ENABLE  ADXL355 on the frame that carries both dishes (one actuator, one
 //                sensor; address 0x1D or 0x53, found automatically)
-//   ENV_ENABLE   BME280 in the box (0x76 or 0x77; a BMP280 works too, without humidity)
+//   ENV_ENABLE   BME280 in the box (0x76 or 0x77; a BMP280 works too, without humidity).
+//                Also used by the PSU role (0.8.0+): a BME280 in the supply box,
+//                through a small BSS138 shifter on its I2C bus (RK-301 Rev B: J2 "AIR").
 // A missing sensor costs nothing but a short "not found" packet every 30 s.
 //
 // Live elevation: while the dish moves, a $RA goes out every LIVE_PERIOD_MS, until

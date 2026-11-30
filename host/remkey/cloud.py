@@ -8,6 +8,12 @@ The station service writes three small JSON files under `data/` in the bucket:
     data/summary.html   plain readable summary (for Claude's web fetch, which
                         reads HTML but not JSON from this site)   every 60 s
 
+and keeps a long-term record of the box air readings (see envarchive.py):
+
+    data/archive/env/env-YYYY-MM-DD.csv   one row per box per minute, one file per
+                                          UTC day, never deleted     every 5 min
+    data/archive/env/index.html           the list of days and what the columns mean
+
 CloudFront serves them, with the dashboard page, from the same bucket (see
 cloud/deploy.sh). Only data goes up: nothing on the internet can reach the
 station, and the remote session (client address, PTT) is left out.
@@ -37,17 +43,29 @@ log = logging.getLogger("remkey.cloud")
 RECENT_EVERY_S = 60.0
 SUMMARY_EVERY_S = 60.0
 HISTORY_EVERY_S = 300.0
+ARCHIVE_EVERY_S = 300.0
+ARCHIVE_PREFIX = "archive/env/"
 CALL_TIMEOUT_S = 25.0
 COMPLAIN_EVERY_S = 600.0
 
 FILES = {
-    # name: (cache seconds, what it holds)
+    # name: cache seconds
     "state.json": 5,
     "recent.json": 30,
     "history.json": 120,
     "summary.html": 30,
 }
+ARCHIVE_CACHE_S = 300
 CONTENT_TYPES = {"summary.html": "text/html; charset=utf-8"}
+
+
+def _content_type(name: str) -> str:
+    if name.endswith(".html"):
+        return "text/html; charset=utf-8"
+    if name.endswith(".csv"):
+        # plain text, so a browser shows it and any web fetcher can read it
+        return "text/plain; charset=utf-8"
+    return CONTENT_TYPES.get(name, "application/json")
 
 
 def make_s3_client(region: str, profile: str):
@@ -82,6 +100,7 @@ class CloudUploader:
         self._last_recent = 0.0
         self._last_history = 0.0
         self._last_summary = 0.0
+        self._last_archive = 0.0
         self._failing_since: float | None = None
         self._last_complaint = 0.0
         self.uploads = 0
@@ -129,6 +148,28 @@ class CloudUploader:
                 self._last_history = now
             elif name == "summary.html":
                 self._last_summary = now
+        if hub is not None and hub.archive is not None and now - self._last_archive >= ARCHIVE_EVERY_S:
+            if await self.upload_archive(hub.archive, now):
+                self._last_archive = now
+
+    async def upload_archive(self, archive, now: float) -> bool:
+        """Day files that changed since their last upload (a backlog drains a few per
+        round), then the index page."""
+        archive.flush(now)
+        files = archive.pending()
+        for path in files:
+            try:
+                mtime = path.stat().st_mtime
+                body = path.read_bytes()
+            except OSError as exc:
+                log.warning("cloud: environment archive: %s", exc)
+                continue
+            if not await self._put(ARCHIVE_PREFIX + path.name, body.decode("utf-8", "replace")):
+                return False
+            archive.mark_uploaded(path, mtime)
+        if files or not self._last_archive:
+            return await self._put(ARCHIVE_PREFIX + "index.html", archive.index_html())
+        return True
 
     def public_state(self) -> dict:
         st = build_state(self.svc, public=True)
@@ -146,8 +187,8 @@ class CloudUploader:
                 self._client = await asyncio.to_thread(self._factory)
             await asyncio.wait_for(asyncio.to_thread(
                 self._client.put_object, Bucket=self.bucket, Key=self.prefix + name, Body=body,
-                ContentType=CONTENT_TYPES.get(name, "application/json"),
-                CacheControl=f"max-age={FILES[name]}"), CALL_TIMEOUT_S)
+                ContentType=_content_type(name),
+                CacheControl=f"max-age={FILES.get(name, ARCHIVE_CACHE_S)}"), CALL_TIMEOUT_S)
         except Exception as exc:  # noqa: BLE001  any failure: log (rate-limited) and carry on
             self.failures += 1
             now = self._clock()
@@ -257,18 +298,28 @@ def summary_html(st: dict) -> str:
             rows.append(("Dish elevation (10/24 GHz frame)",
                          f"{_f(d['deg'], 2, ' deg')} ({cal}; {'MOVING' if d.get('moving') else 'still'}; "
                          f"reading {_f(d['age_s'], 0)} s before upload)"))
-    e = st.get("env")
-    if e is not None:
+    envs = st.get("envs") or {"tower": st.get("env")}
+    for box, label in (("tower", "Tower box air"), ("psu", "Supply box air")):
+        e = envs.get(box)
+        if e is None:
+            continue
         if not e.get("ok"):
-            rows.append(("Tower box air", "sensor (BME280) not answering"))
+            rows.append((label, "sensor (BME280) not answering"))
         elif e.get("waiting"):
-            rows.append(("Tower box air", "waiting for the sensor's calibration"))
+            rows.append((label, "waiting for the sensor's calibration"))
         else:
             txt = f"{_f(e['temp_c'], 1, ' C')}, {_f(e.get('hpa'), 1, ' hPa')}"
+            if e.get("sea_hpa") is not None:
+                txt += f" ({_f(e['sea_hpa'], 1, ' hPa')} at sea level)"
+            if e.get("trend_3h") is not None:
+                txt += f", {e['trend_3h']:+.1f} hPa in 3 h"
             if e.get("rh") is not None:
                 txt += (f", {_f(e['rh'], 0, '% RH')}, dew point {_f(e.get('dew_c'), 1, ' C')} "
                         f"({_f(e.get('margin_c'), 1, ' C')} margin)")
-            rows.append(("Tower box air", txt))
+            rows.append((label, txt))
+    if envs.get("tower") is not None or envs.get("psu") is not None:
+        rows.append(("Box air archive (one row per box per minute, every day kept)",
+                     "archive/env/index.html, next to this page"))
     sig = st.get("signal") or {}
     if any(sig.get(k) for k in ("tower", "psu", "noise")):
         noise = sig.get("noise")

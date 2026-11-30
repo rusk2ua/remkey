@@ -718,6 +718,87 @@ def tlm_sensors():
     d.save(f"{OUT}/remtlm-tower-sensors-schematic.svg")
 
 
+def tlm_psu_air():
+    """BME280 in the supply box: on the Nano's I2C (shared with the INA226) through a
+    BSS138 shifter's channels 3 and 4, powered from an AMS1117-3.3 module."""
+    d = schemdraw.Drawing(show=False)
+    SP = 2.4
+    nano = d.add(_box(
+        pins=[elm.IcPin(name="GND", side="right"), elm.IcPin(name="5V", side="right"),
+              elm.IcPin(name="A5 (SCL)", side="right", anchorname="A5"),
+              elm.IcPin(name="A4 (SDA)", side="right", anchorname="A4")],
+        pinspacing=SP, edgepadW=2.0, leadlen=0.6, label="supply box\nNano", lblsize=13))
+    XS = nano.absanchors["A4"].x + 6.0
+    sh = d.add(_box(
+        pins=[elm.IcPin(name="HV4", side="left"), elm.IcPin(name="HV3", side="left"),
+              elm.IcPin(name="LV4", side="right"), elm.IcPin(name="LV3", side="right"),
+              elm.IcPin(name="HV", side="top", pos=0.3), elm.IcPin(name="LV", side="top", pos=0.7),
+              elm.IcPin(name="GND", side="bottom")],
+        pinspacing=SP, edgepadW=2.6, edgepadH=1.0, leadlen=0.6,
+        label="BSS138\nch 3, 4", lblsize=11).anchor("HV3").at((XS, nano.absanchors["A4"].y)))
+    a4, a5 = nano.absanchors["A4"], nano.absanchors["A5"]
+    _wire(d, a4, sh.absanchors["HV3"])
+    _wire(d, a5, sh.absanchors["HV4"])
+    # the INA226 module shares the bus (its own 10k pull-ups to 5 V): SDA tapped upward,
+    # SCL downward, so the two never cross
+    XI = a4.x + 2.5
+    d.add(elm.Dot().at((XI, a4.y)))
+    d.add(elm.Line().at((XI, a4.y)).up().length(1.4))
+    d.add(elm.Label().at((XI + 0.3, a4.y + 1.6)).label("to INA226 SDA", fontsize=9, color=GRAY, halign="left"))
+    d.add(elm.Dot().at((XI, a5.y)))
+    d.add(elm.Line().at((XI, a5.y)).down().length(1.2))
+    d.add(elm.Label().at((XI + 0.3, a5.y - 1.5)).label("to INA226 SCL", fontsize=9, color=GRAY, halign="left"))
+    _net(d, sh.absanchors["HV"], "+5V", "up", 0.5)
+    _net(d, sh.absanchors["LV"], "+3.3V", "up", 0.5)
+    d.add(elm.Ground().at(sh.absanchors["GND"]))
+    _net(d, nano.absanchors["5V"], "+5V", "right", 0.8)
+    d.add(elm.Line().at(nano.absanchors["GND"]).right().length(0.8))
+    d.add(elm.Ground())
+
+    sda, scl = sh.absanchors["LV3"], sh.absanchors["LV4"]
+    XB = sda.x + 3.0
+    XDA, XCL = XB + 0.8, XB                    # SDA drops right of SCL: no crossing
+    _wire(d, sda, (XDA, sda.y))
+    _wire(d, scl, (XCL, scl.y))
+    pins = [("SDA", "SDA"), ("SCL", "SCL"), ("VCC", "3V3"), ("GND", "GND"), ("SDO", "GND"), ("CSB", "3V3")]
+    y0 = scl.y - 3.0
+    box = d.add(_box(pins=[elm.IcPin(name=n, side="left") for n, _ in reversed(pins)],
+                     pinspacing=1.4, edgepadW=7.0, edgepadH=0.6, leadlen=0.8,
+                     label="BME280\n(supply box air,\nJ2 AIR)", lblsize=11).anchor("SDA").at((XB + 2.2, y0)))
+    for n, net in pins:
+        a = box.absanchors[n]
+        if net == "SDA":
+            _wire(d, (XDA, sda.y), (XDA, a.y), a)
+        elif net == "SCL":
+            _wire(d, (XCL, scl.y), (XCL, a.y), a)
+        elif net == "3V3":
+            _net(d, a, "+3.3V", "left", 1.2)
+        elif net == "GND":
+            d.add(elm.Line().at(a).left().length(1.2))
+            d.add(elm.Ground())
+    bb = box.get_bbox(transform=True)
+    d.add(elm.Label().at((XB + 3.2, bb.ymin - 0.9))
+          .label("SDO to GND: 0x76 (3.3 V: 0x77)\nCSB high: I2C mode", fontsize=9, color=GRAY, halign="left"))
+    # the regulator
+    reg = d.add(_box(pins=[elm.IcPin(name="VIN", side="left"), elm.IcPin(name="OUT", side="right"),
+                           elm.IcPin(name="GND", side="bottom")],
+                     pinspacing=1.4, edgepadW=2.2, edgepadH=0.6, leadlen=0.6,
+                     label="AMS1117-3.3\nmodule", lblsize=10)
+            .anchor("VIN").at((XI + 3.0, a5.y - 9.0)))
+    _net(d, reg.absanchors["VIN"], "+5V", "left", 0.8)
+    _net(d, reg.absanchors["OUT"], "+3.3V", "right", 0.8)
+    d.add(elm.Ground().at(reg.absanchors["GND"]))
+
+    nb = nano.get_bbox(transform=True)
+    d.add(elm.Label().at((nb.xmin, bb.ymin - 3.4)).label(
+        "The INA226 module and the shifter's HV side share the Nano's 5 V I2C bus; the BME280 sits on the "
+        "shifter's 3.3 V side. The shifter module's own 10k pull-ups serve both sides.\n"
+        "RK-301 Rev B: all on the board, the BME280 lead to J2 AIR (SDA, SCL, 3V3, GND from the square pad). "
+        "Rev A: wire the shifter and regulator by hand to the INA226 socket's SDA, SCL, VCC and GND pins.",
+        halign="left", **NOTE))
+    d.save(f"{OUT}/remtlm-psu-air-schematic.svg")
+
+
 client()
 station()
 tlm_e220()
@@ -725,3 +806,4 @@ tlm_power()
 tlm_psu()
 tlm_signals()
 tlm_sensors()
+tlm_psu_air()

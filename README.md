@@ -447,6 +447,7 @@ The **supply box at the tower base** (PSU image) is separate, so it can go in be
 
 - **Supply voltage and current** going up the tower, from an INA226 and a shunt at the supply output: min, average and peak for every interval
 - **One DS18B20** for the box temperature
+- **Box air** (supply-box firmware 0.8.0+): a BME280 for temperature, humidity, pressure and dew point, with the same alerts as the tower box
 - Its own sequence number and uptime, so the station tracks its link loss and resets separately
 
 The top box can optionally get its own INA226 as well (`PWR_ENABLE 1`). With both, the station shows the **measured cable drop**, works out the **cable's actual resistance**, and checks the voltage the MKU actually sees (see "Supply voltage, current and cable drop" below).
@@ -467,7 +468,7 @@ The top box can optionally get its own INA226 as well (`PWR_ENABLE 1`). With bot
 ┌───────────────╨──────────────────────────┐     ║
 │ 14 V supply ═► shunt ═► tower cable       │     ║
 │ INA226 on the shunt ─► A4/A5 ┐            │     ║
-│ DS18B20 (box temp) ──► D5    ├─ PSU ─► E220 ~~~╝  $RS, just after each $RT it hears
+│ DS18B20 (box temp) ──► D5    ├─ PSU ─► E220 ~~~╝  $RS (+ $RE/$RF box air), just after each $RT it hears
 │                              │  Nano      │
 └──────────────────────────────────────────┘
 ```
@@ -494,7 +495,7 @@ The station service opens both shack ports. The keying path and the telemetry pa
 
 - The link runs on **927.125 MHz** (E220-900T22D channel 77, set by `LORA_CHANNEL` in `firmware/remtlm/config.h`). That's the top of the US 902–928 MHz band and about 24 MHz clear of 902–903 weak-signal work.
 - Treat the link as part of your **amateur station (Part 97)**. 927 MHz is in the 33 cm band, the packets are plain ASCII with no encryption, every packet carries your callsign, and §97.221(b) allows automatic control of data emissions on 6 m and shorter. It is *not* a Part 15 device in this configuration: a single-channel module at 17 dBm doesn't fit the unlicensed rules.
-- Airtime: roughly 60–70 ms per packet at the 9.6 kbps air rate. The top box sends a `$RT` every 2 s while idle and every 0.5 s while the PA shows output (plus a `$RP` before each one if it has its own INA226). With the 0.7.0 sensors it adds a `$RA` (elevation, ~50 ms) before each `$RT`, a `$RB` (box air) every 10 s and a `$RC` (the BME280's calibration constants) every 5 minutes, all just ahead of a `$RT`.
+- Airtime: roughly 60–70 ms per packet at the 9.6 kbps air rate. The top box sends a `$RT` every 2 s while idle and every 0.5 s while the PA shows output (plus a `$RP` before each one if it has its own INA226). With the 0.7.0 sensors it adds a `$RA` (elevation, ~50 ms) before each `$RT`, a `$RB` (box air) every 10 s and a `$RC` (the BME280's calibration constants) every 5 minutes, all just ahead of a `$RT`. A supply box with its own BME280 (0.8.0) adds a `$RE` every 10 s and a `$RF` every 5 minutes, right behind its `$RS` and never more than one of them per slot.
 - **Live elevation.** While the dish moves, the tower sends a `$RA` every 200 ms, until it has been still for 3 s; that uses about a quarter of the channel while it lasts, and nothing when the dish is parked. Live packets skip the 450 ms after each `$RT`, which is the supply box's slot, so the supply box keeps reporting while the dish moves. No MKU status poll starts while the dish moves.
 - **Two transmitters, one channel.** The base E220 can only listen on one channel, so both boxes use channel 77. To keep them from colliding, the supply box listens too: it sends its `$RS` about 60 ms after the end of each tower `$RT` it hears, in the gap before the tower's next packet, which is at least 0.5 s away. If it hears no tower packet for 3.5 s (top box down, or not built yet), it sends every 2 s on its own timer. It never sends more often than every 0.4 s.
 - Transmit power defaults to 17 dBm, which is plenty for 200 ft through block. Raise it with `LORA_TX_POWER` if the link is marginal.
@@ -523,6 +524,7 @@ The station service opens both shack ports. The keying path and the telemetry pa
 | (1+1) | INA226 module + shunt | Optional, tower top (`PWR_ENABLE 1`): measured cable drop |
 | 1 | ADXL355 breakout, wired for I2C | Tower (0.7.0+): dish elevation, on its own stiff plate on the dish frame |
 | 1 | BME280 breakout (a real BME280: a BMP280 has no humidity) | Tower (0.7.0+): box air |
+| 1 | BME280 breakout, AMS1117-3.3 module, BSS138 4-channel shifter module, 4-wire lead | Supply box (0.8.0+): box air (on RK-301 Rev B the shifter and regulator plug into the board; on a Rev A, wire them by hand) |
 | 2 | 4-wire leads | Tower: to J2/J3 on RK-302 Rev B, or to the sensor board on a Rev A |
 
 ### Wiring: E220 to Nano (same on all three Nanos)
@@ -713,12 +715,12 @@ In `station.toml`, set `tlm_port` to the base Nano's COM port. Then:
   - supply box at or above `box_temp_warn_c`
   - **MKU transmitting but no PA output** (MON at or above `mon_tx_mv`, PA sense below `pa_tx_mv`, for `pa_silent_s`). The alert says whether the key line to the sequencer was asserted: if it was, look at the sequencer and PA; if not, the MKU isn't keying them (its PTT out or the pin 8 wiring). Needs tower firmware 0.6.0
   - **Key line stuck keyed:** asserted continuously for `ptt_stuck_s` (default 120 s; set it longer than your longest transmission). The alert includes the supply current and the PA heatsink temperature, which both climb when the PA stays keyed
-  - **Tower box humidity** at or above `env_rh_warn`, and **near condensation**: box air within `env_dew_margin_c` of its dew point (0.7.0 sensors)
-  - Elevation sensor (ADXL355) or box air sensor (BME280) not answering
+  - **Box humidity** at or above `env_rh_warn`, and **near condensation**: box air within `env_dew_margin_c` of its dew point. Each box alerts on its own (`tower box …`, `supply box …`), with the same limits
+  - Elevation sensor (ADXL355) or either box air sensor (BME280) not answering
 - **TX summary:** when you drop PTT, the client prints `last TX: PA peak … W | supply min … V, peak … A`.
 - **Signal strength:** with base firmware 0.5.0 or later, the dashboard's tower and supply-box cards show a "Signal at shack" line: the latest RSSI, the 5-minute average and worst case, and the margin over the noise floor. The margin is shown as a warning below 10 dB. The cloud summary has the same figures.
 - **Key line:** the dashboard's tower card shows "Key line (MKU pin 8)": keyed or not, its voltage, and how long it's been keyed. The cloud summary and `tlmview` show it too.
-- **CSV log:** every reading is also logged to `remkey-tlm.csv`, which gives you temperature, voltage and current history: one row per top-box packet, or per supply-box packet while the top box is silent. `supply_at` says where the voltage was measured (`base` or `top`). `top_v_avg` holds the top voltage when both boxes measure. `key_line` and `key_line_v` hold the key-line state and voltage. `elev_deg`, `elev_raw_deg` and `tilt_temp_c` hold the dish elevation, its raw angle and the sensor temperature (the temperature fit reads these), and `box_air_c`, `box_rh` and `box_hpa` the box air. The station log records each transverter reply.
+- **CSV log:** every reading is also logged to `remkey-tlm.csv`, which gives you temperature, voltage and current history: one row per top-box packet, or per supply-box packet while the top box is silent. `supply_at` says where the voltage was measured (`base` or `top`). `top_v_avg` holds the top voltage when both boxes measure. `key_line` and `key_line_v` hold the key-line state and voltage. `elev_deg`, `elev_raw_deg` and `tilt_temp_c` hold the dish elevation, its raw angle and the sensor temperature (the temperature fit reads these), `box_air_c`, `box_rh` and `box_hpa` the tower box air, and `psu_air_c`, `psu_rh` and `psu_hpa` the supply box air. The station log records each transverter reply. The box air also goes into a separate long-term archive, one row per minute: see "Box air in both boxes" below.
 
 ### Web dashboard
 
@@ -732,9 +734,11 @@ What it shows:
 
 - **Supply box** (tower base): voltage, current, interval min/max and peak, box temperature, INA226 state, link loss and uptime, plus min/max since you last reset them.
 - **Tower top**: PA peak and average power (W once `pa_cal` is set, mV before), MKU MON, 10 MHz reference lock, both probe temperatures, link loss. Until the top box exists this card just says it's waiting.
-- **Dish elevation · box air**: a panel-meter dial for the frame's elevation, with the reading to 0.01°. While the dish moves, each reading reaches the page as it arrives (5 a second) and the needle glides between them; a "moving" badge shows live mode. Below: the raw angle, the sensor temperature, the calibration in use, and the box's air temperature, humidity, dew point and margin, and pressure.
+- **Dish elevation**: a panel-meter dial for the frame's elevation, with the reading to 0.01°. While the dish moves, each reading reaches the page as it arrives (5 a second) and the needle glides between them; a "moving" badge shows live mode. Below: the raw angle, the sensor temperature and the calibration in use.
+- **Box environment**: the tower box and the supply box side by side, with everything their BME280s give: air temperature, relative humidity, dew point and the margin to it, pressure at the box, sea-level pressure (once you set each box's altitude), the 3-hour pressure trend, and min/max since reset.
 - **Transverter status**: the MKU's latest `s` reply and its firmware version.
-- **History charts** (15 min to 12 h): supply voltage with its min–max band and alert lines, current (average and peak), all temperatures (including the tower box air), dish elevation, and PA output with reference-unlock periods shaded. Hover or tap a chart for exact values. After a restart the charts reload from `remkey-tlm.csv`.
+- **History charts** (15 min to 12 h): supply voltage with its min–max band and alert lines, current (average and peak), the probe temperatures, dish elevation, and PA output with reference-unlock periods shaded. Hover or tap a chart for exact values. After a restart the charts reload from `remkey-tlm.csv`.
+- **Historical Environmental Data**, at the bottom below its own divider bar: air temperature and dew point, relative humidity, and pressure for both boxes, 1 to 12 h. Click the bar to fold the section away; the browser remembers whether it was open.
 - **Alerts**: the same alerts the Mac client prints, newest first. **Beep** sounds on new warnings (per browser; click it once to allow sound).
 - The header shows each link's state, and whether a remote client is connected and PTT is on.
 
@@ -773,12 +777,14 @@ shack PC ──HTTPS PUT every 15 s──► S3 bucket (private) ◄── Cloud
           data/recent.json   (1 h, every 60 s)
           data/history.json  (12 h, every 5 min)
           data/summary.html  (plain summary for Claude, every 60 s)
+          data/archive/env/  (box air, one CSV per day, kept for good, every 5 min)
 ```
 
 - **People** open `https://tlm.<your domain>/` and log in with a user name and password (a browser password prompt, checked by a CloudFront Function).
 - **Claude** (any Claude app, phone included) reads `https://tlm.<your domain>/<secret>/data/summary.html`, a plain page with the current readings and recent alerts, uploaded every minute (Claude's web fetch reads HTML but not JSON from this site). `<secret>` is a long random path that skips the password. `https://tlm.<your domain>/<secret>/` is also the full page without a password: keep that link private.
 - **Left out on purpose:** the remote session (client address, PTT). Readings, alerts and the transverter status go up as on the home dashboard. The markers, resets and alert-list clearing stay on the home dashboard.
 - **If the internet or AWS is down**, the station logs one warning (and a reminder every 10 minutes) and keeps trying; keying and the home dashboard aren't affected. The page shows how old its data is and turns red if the station stops uploading.
+- **Box air archive:** every day's box air file goes up to `data/archive/env/env-YYYY-MM-DD.csv`, with an index page at `data/archive/env/index.html` that lists the days and explains the columns. Nothing expires, so months from now you (or Claude, through the secret path) can ask how humid the supply box got last winter. The CSVs are served as plain text so any browser or web fetch can read them.
 - **Cost:** a bit over $1 a month, nearly all of it S3 upload requests (state every 15 s; the summary and recent history every minute; 12-hour history every 5 minutes). CloudFront traffic for a few viewers stays inside its always-free allowance.
 
 **Setting it up** (once, from the Mac, with the AWS CLI signed in to the account that hosts your domain's Route 53 zone):
@@ -787,7 +793,7 @@ shack PC ──HTTPS PUT every 15 s──► S3 bucket (private) ◄── Cloud
 2. It writes the shack PC's upload key to `~/remkey-tlm-upload-key.txt`. On the shack PC, put those three lines in `%USERPROFILE%\.aws\credentials` (create the folder and file if needed), then delete the text file from the Mac. That key can only write `data/` files to that one bucket. The file must be named exactly `credentials`, with no extension: Notepad tends to add `.txt`, so check with `Get-ChildItem $HOME\.aws` and rename it if needed.
 3. On the shack PC: run `.\Install-remkey.bat cloud` in the `host` folder (adds boto3 to the Python the station runs), add the `cloud_bucket = "..."` line the script printed to `station.toml`, and restart the station service. The log shows `cloud: uploading to s3://.../data/ every 15 s` and no warning after it. If it says boto3 isn't installed, the message names the Python to install it into.
 
-Run `cloud/deploy.sh` again after pulling a new version, to update the page. `--new-password`, `--new-secret` and `--new-key` change the password, the secret path and the upload key. The secret path and a hash of the password are kept in `cloud/cloud.env` on the Mac (git-ignored); the password itself is stored nowhere.
+Run `cloud/deploy.sh` again after pulling a new version, to update the page (host 0.12.0 changes it: the box environment card and the history section). `--new-password`, `--new-secret` and `--new-key` change the password, the secret path and the upload key. The secret path and a hash of the password are kept in `cloud/cloud.env` on the Mac (git-ignored); the password itself is stored nowhere.
 
 **Settings** (in `station.toml`): `cloud_bucket` (empty = off), `cloud_region` (default `us-east-1`), `cloud_profile` (the credentials profile, default `remkey-tlm`), `cloud_interval_s` (default 15, minimum 5).
 
@@ -860,6 +866,39 @@ The dashboard dial runs from `elev_min_deg` to `elev_max_deg` (default −2° to
 
 **Firmware settings** (`config.h`): `TILT_ENABLE` and `ENV_ENABLE` (both on by default; a missing sensor costs one short packet every 30 s), and the live-mode settings `LIVE_PERIOD_MS` (200), `LIVE_HOLD_MS` (3000) and `LIVE_THRESHOLD` (350 counts, about 0.08°). Raise `LIVE_THRESHOLD` if wind sway keeps starting live mode. **Host settings** (`station.toml`): `elev_axis`, `elev_cal`, `elev_tc_deg_per_c`, `elev_t_ref_c`, `elev_min_deg`, `elev_max_deg`, `env_rh_warn`, `env_dew_margin_c` and `env_altitude_m` (above 0 adds sea-level pressure); see `station.example.toml`.
 
+### Box air in both boxes
+
+From supply-box firmware 0.8.0 and host 0.12.0, the supply box at the tower base can carry a BME280 too. It reports like the tower box's: raw readings every 10 s (`$RE`) and the chip's calibration every 5 minutes (`$RF`), sent right behind the supply box's `$RS` in its slot. **The base Nano needs 0.8.0 as well**, or it rejects the new packets as bad.
+
+![Supply box air: BME280 on the Nano's I2C through a BSS138 shifter, with an AMS1117 for its 3.3 V](docs/img/remtlm-psu-air-schematic.svg)
+
+The supply box's I2C runs at 5 V (the INA226 module is on it) and the BME280 board you have is 3.3 V only, so it needs the same shifter and regulator as the tower box:
+
+- **RK-301 Rev B:** both plug into the board above the Nano, and the BME280 lead goes to J2 "AIR": SDA, SCL, 3V3, GND from the square pad, the same order as the tower's J3.
+- **RK-301 Rev A:** wire a BSS138 4-channel shifter module and an AMS1117-3.3 module by hand. Tap the bus at the INA226 socket's pins (solder to them on the underside):
+
+| From | To |
+|---|---|
+| INA226 socket SDA | shifter HV3 |
+| INA226 socket SCL | shifter HV4 |
+| INA226 socket VCC (+5 V) | shifter HV, AMS1117 VIN |
+| INA226 socket GND | shifter GND (either), AMS1117 GND, BME280 GND and SDO |
+| AMS1117 OUT (+3.3 V) | shifter LV, BME280 VCC and CSB |
+| shifter LV3 | BME280 SDA |
+| shifter LV4 | BME280 SCL |
+
+  Leave the shifter's channels 1 and 2 unconnected. Power the sensor from the AMS1117 module, as the tower box does, not from the Nano's 3V3 pin.
+
+**Mounting:** put the BME280 away from the buck converter, the Nano and the shunt, which all run warm, so it reads the box air.
+
+**What you get:**
+- The dashboard's **Box environment** card shows both boxes side by side, with everything the sensor gives (see "Web dashboard").
+- The same alerts as the tower box, with the same limits: humidity at or above `env_rh_warn`, near condensation within `env_dew_margin_c` of the dew point, and the sensor not answering. Each alert names its box.
+- `psu_air_c`, `psu_rh` and `psu_hpa` in `remkey-tlm.csv`, and both boxes in `tlmview` and the cloud summary.
+- **Sea-level pressure:** set `env_psu_altitude_m` (the ground at the tower, in meters) and `env_altitude_m` (the top box) in `station.toml`.
+
+**The long-term archive.** Every box air reading also goes into a record that's kept for good: one row per box per minute (the average of about six readings), one CSV per UTC day, in `env-archive\` next to `remkey-tlm.csv` (or `env_archive_dir`). Each row has the UTC and local time, the box (`tower` or `psu`), the number of readings, air temperature, humidity, dew point, pressure and sea-level pressure. That's about 200 KB a day for both boxes. With the cloud copy on, the station uploads each day's file to S3 every 5 minutes and keeps it there (see "Cloud copy"), so the history is there for questions asked in plain English long after the dashboard's 12 hours have rolled off.
+
 ### Calibrating the PA power sense
 
 Detector outputs aren't linear in power (Kuhne says the same of MON), so remkey uses a table you measure:
@@ -880,7 +919,7 @@ The manual lists what `s` reports (sequencer delays, frequency settings, referen
 
 - Network protocol: JSON lines over TCP, documented in `host/remkey/protocol.py`.
 - Serial protocol: newline-terminated commands at 115200 baud, documented at the top of `firmware/remkey/remkey.ino`.
-- Telemetry packets: `$RT,...` tower readings, `$RS,...` supply-box readings, `$RP,...` optional top-box supply readings, `$RK,...` transverter replies, and from 0.7.0 `$RA,...` dish elevation, `$RB,...` box air and `$RC,...` the BME280's calibration constants, documented in `firmware/remtlm/tlm_proto.h`.
+- Telemetry packets: `$RT,...` tower readings, `$RS,...` supply-box readings, `$RP,...` optional top-box supply readings, `$RK,...` transverter replies, from 0.7.0 `$RA,...` dish elevation, `$RB,...` box air and `$RC,...` the BME280's calibration constants, and from 0.8.0 `$RE,...` and `$RF,...`, the same two from the supply box, documented in `firmware/remtlm/tlm_proto.h`.
 
 ## Related
 

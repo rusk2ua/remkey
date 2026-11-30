@@ -37,6 +37,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from .sensors import dew_point_c
+
 log = logging.getLogger("remkey.dashboard")
 
 MAX_HEADER_LINE = 8192
@@ -62,7 +64,7 @@ SUPPLY_FIELDS = ("t", "v_avg", "v_min", "v_max", "i_avg", "i_max", "temp")
 TOWER_FIELDS = ("t", "pa_pk", "pa_avg", "xv_pk", "lock", "t1", "t2")
 TOP_FIELDS = ("t", "v_avg", "v_min")
 DISH_FIELDS = ("t", "elev")
-ENV_FIELDS = ("t", "air", "rh")
+ENV_FIELDS = ("t", "air", "rh", "hpa", "dew")       # one buffer per box: tower, psu
 
 # How each field combines when several readings fall into one chart point.
 _AGG = {"v_min": "min", "v_max": "max", "i_max": "max", "pa_pk": "max", "xv_pk": "max",
@@ -78,7 +80,8 @@ class History:
         self.tower: deque[tuple] = deque()
         self.top: deque[tuple] = deque()
         self.dish: deque[tuple] = deque()
-        self.env: deque[tuple] = deque()
+        self.env: deque[tuple] = deque()        # tower box air
+        self.env_psu: deque[tuple] = deque()    # supply box air
         self.pa_unit = "W"                      # "mV" when the PA power isn't calibrated
 
     def _add(self, buf: deque, row: tuple) -> None:
@@ -106,8 +109,25 @@ class History:
     def add_dish(self, t: float, elev: float) -> None:
         self._add(self.dish, (t, elev))
 
-    def add_env(self, t: float, air: float | None, rh: float | None) -> None:
-        self._add(self.env, (t, air, rh))
+    def _env_buf(self, box: str) -> deque:
+        return self.env_psu if box == "psu" else self.env
+
+    def add_env(self, t: float, box: str, air: float | None, rh: float | None,
+                hpa: float | None = None, dew: float | None = None) -> None:
+        self._add(self._env_buf(box), (t, air, rh, hpa, dew))
+
+    def env_at(self, box: str, t: float, tolerance_s: float) -> float | None:
+        """The box's pressure reading nearest to time t, if one is within tolerance_s."""
+        buf = self._env_buf(box)
+        best = None
+        for r in buf:
+            if r[3] is None or abs(r[0] - t) > tolerance_s:
+                if r[0] > t + tolerance_s:
+                    break
+                continue
+            if best is None or abs(r[0] - t) < abs(best[0] - t):
+                best = r
+        return None if best is None else best[3]
 
     def query(self, minutes: float, points: int, now: float | None = None) -> dict:
         now = time.time() if now is None else now
@@ -122,6 +142,7 @@ class History:
             "top": _bin(self.top, TOP_FIELDS, since, now, points),
             "dish": _bin(self.dish, DISH_FIELDS, since, now, points),
             "env": _bin(self.env, ENV_FIELDS, since, now, points),
+            "env_psu": _bin(self.env_psu, ENV_FIELDS, since, now, points),
         }
 
     # ------------------------------------------------------------ CSV seeding
@@ -190,10 +211,12 @@ class History:
         if elev is not None:
             self._add(self.dish, (t, elev))
             added = 1
-        air, rh = num("box_air_c"), num("box_rh")
-        if air is not None or rh is not None:
-            self._add(self.env, (t, air, rh))
-            added = 1
+        for key, buf in (("box", self.env), ("psu", self.env_psu)):
+            air, rh, hpa = num(f"{key}_air_c"), num(f"{key}_rh"), num(f"{key}_hpa")
+            if air is not None or rh is not None:
+                dew = dew_point_c(air, rh) if air is not None and rh is not None else None
+                self._add(buf, (t, air, rh, hpa, dew))
+                added = 1
         return added
 
 
@@ -543,6 +566,7 @@ def build_state(svc, public: bool = False) -> dict:
                    "box_temp_warn_c": cfg.box_temp_warn_c, "stale_s": cfg.tlm_stale_s,
                    "ptt_stuck_s": cfg.ptt_stuck_s, "env_rh_warn": cfg.env_rh_warn,
                    "env_dew_margin_c": cfg.env_dew_margin_c,
+                   "env_altitude_m": cfg.env_altitude_m, "env_psu_altitude_m": cfg.env_psu_altitude_m,
                    "elev_min_deg": cfg.elev_min_deg, "elev_max_deg": cfg.elev_max_deg},
         "telemetry": svc.tlm is not None,
     }
@@ -591,11 +615,19 @@ def build_state(svc, public: bool = False) -> dict:
         "calibrated": m.calibrated, "cal_points": len(m.points), "cal_offset": m.offset,
         "cal_gain": m.gain, "cal_resid": m.residual_deg(), "tc": m.tc,
     }
-    e = hub.env
-    st["env"] = None if e is None else {
-        k: (round(now - v, 1) if k == "time" else v) for k, v in e.items()}
-    if st["env"] is not None:
-        st["env"]["age_s"] = st["env"].pop("time")
+    # box air, per box ("tower", "psu"); None for a box never heard. st["env"] stays the
+    # tower box's, as before 0.12.0.
+    st["envs"] = {}
+    for box in ("tower", "psu"):
+        e = hub.env.get(box)
+        if e is None:
+            st["envs"][box] = None
+            continue
+        out = {k: v for k, v in e.items() if k != "time"}
+        out["age_s"] = round(now - e["time"], 1)
+        out["trend_3h"] = hub.pressure_trend(box)
+        st["envs"][box] = out
+    st["env"] = st["envs"]["tower"]
     st["xv"] = {k: {"text": v["text"], "age_s": round(now - v["time"])}
                 for k, v in hub.xv_replies.items()}
     st["extremes"] = hub.extremes.as_dict()

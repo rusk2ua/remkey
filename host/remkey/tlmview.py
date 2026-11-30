@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         pa_cal, xv_cal = Calibration(cfg.pa_cal), Calibration(cfg.xv_cal)
         v_scale, i_scale = cfg.v_scale, cfg.i_scale
         elev = Elevation(cfg.elev_axis, cfg.elev_cal, cfg.elev_tc_deg_per_c, cfg.elev_t_ref_c)
-    env_cal: Bme280Cal | None = None
+    env_cal: dict[str, Bme280Cal] = {}          # per box: "tower", "psu"
 
     stats = LinkStats()
     box_stats = LinkStats()
@@ -89,18 +89,20 @@ def main(argv: list[str] | None = None) -> int:
                       + ("  MOVING" if p.moving else ""))
                 continue
             if isinstance(p, EnvCalPacket):
-                env_cal = Bme280Cal.from_bytes(p.chip, p.cal)
+                env_cal[p.box] = Bme280Cal.from_bytes(p.chip, p.cal)
                 continue
             if isinstance(p, EnvPacket):
                 now = time.strftime("%H:%M:%S")
+                who = "tower box air " if p.box == "tower" else "supply box air"
+                cal = env_cal.get(p.box)
                 if not p.ok:
-                    print(f"{now}        box air sensor (BME280) NOT FOUND")
-                elif env_cal is None or env_cal.chip != p.chip:
-                    print(f"{now}        box air: waiting for the sensor's calibration (every 5 min)")
+                    print(f"{now}        {who} sensor (BME280) NOT FOUND")
+                elif cal is None or cal.chip != p.chip:
+                    print(f"{now}        {who}: waiting for the sensor's calibration (every 5 min)")
                 else:
-                    t, hpa, rh = env_cal.compensate(p.p_raw, p.t_raw, p.h_raw)
+                    t, hpa, rh = cal.compensate(p.p_raw, p.t_raw, p.h_raw)
                     hum = "" if rh is None else f"  {rh:4.1f}% RH  dew point {dew_point_c(t, rh):5.1f} C"
-                    print(f"{now}        box air {t:5.1f} C  {hpa or 0:7.1f} hPa{hum}")
+                    print(f"{now}        {who} {t:5.1f} C  {hpa or 0:7.1f} hPa{hum}")
                 continue
             if isinstance(p, PowerPacket):
                 base = p.src == SRC_BASE

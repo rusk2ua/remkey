@@ -132,11 +132,18 @@ elev_t_ref_c = 25.0
 elev_min_deg = -2.0
 elev_max_deg = 22.0
 
-# Tower box air: humidity alert (% RH) and condensation alert (air within this many
-# C of its dew point). 0 turns one off. env_altitude_m > 0 adds sea-level pressure.
+# Box air (a BME280 in the tower box, and from supply-box firmware 0.8.0 one in the
+# supply box too): humidity alert (% RH) and condensation alert (air within this many
+# C of its dew point), the same for both boxes. 0 turns one off.
 env_rh_warn = 85.0
 env_dew_margin_c = 3.0
-env_altitude_m = 0.0
+# Height above sea level of each box, in meters: > 0 adds sea-level pressure.
+env_altitude_m = 0.0          # tower-top box
+env_psu_altitude_m = 0.0      # supply box at the tower base
+# Every box air reading is also kept for good, one row per box per minute, one CSV per
+# day: in env-archive\ next to tlm_csv unless you set a folder here. With the cloud
+# copy on, the files go up to S3 too (data/archive/env/).
+# env_archive_dir = "C:\\remkey\\env-archive"
 
 # ---------------------------------------------------------------------------
 # Web dashboard: live telemetry page for another computer or tablet in the

@@ -131,6 +131,11 @@ README section 9, "Wiring: supply box at the tower base".
 - [ ] Later, once the tower box is up: PSU prints `I:tower heard, sending in its gaps`; loss on both links stays near zero
 - [ ] Optional web dashboard: `dash_port = 8080` in `station.toml`, firewall rule added (README section 9), page opens on the radio-room computer and shows the supply box live
 - [ ] Optional cloud copy: `cloud/deploy.sh` run from the Mac, upload key on the shack PC, `cloud_bucket` set; page loads away from home and shows data under 30 s old
+- [ ] Supply box air (remtlm 0.8.0 on the PSU **and the base**): Rev A, shifter and AMS1117 wired by hand to the INA226 socket pins (README section 9, "Box air in both boxes"); Rev B, plugged into U4/U5/U6 and the lead on J2
+- [ ] With nothing on the BME280 lead: 3.3 V at its 3V3 pin, 5 V at the shifter's HV pin
+- [ ] PSU prints `I:INA226 ok at 0x..` and `I:BME280 ok`; `tlmview` shows `supply box air` lines; the base prints no `E:bad packet`
+- [ ] Dashboard: Box environment card shows the supply box column; `env_psu_altitude_m` set for sea-level pressure
+- [ ] `env-archive\` next to `remkey-tlm.csv` gets a file for today; with the cloud copy on, `data/archive/env/index.html` lists it (after `cloud/deploy.sh` for the new page)
 
 **Done when:** Ctrl-V shows the tower's supply voltage and current from the house, and the
 box's link loss stays near zero overnight.

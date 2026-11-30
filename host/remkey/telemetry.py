@@ -9,6 +9,7 @@ Packets (see firmware/remtlm/tlm_proto.h):
     $RA,<seq>,<x>,<y>,<z>,<t_raw>,<ok>,<moving>,<call>*HH   dish elevation, raw ADXL355 (0.7.0+)
     $RB,<seq>,<p_raw>,<t_raw>,<h_raw>,<chip>,<ok>,<call>*HH box environment, raw BME280 (0.7.0+)
     $RC,<chip>,<33 bytes hex>,<call>*HH                    BME280 calibration constants (0.7.0+)
+    $RE / $RF: the same two from a BME280 in the supply box (0.8.0+)
 """
 
 from __future__ import annotations
@@ -91,9 +92,16 @@ class TiltPacket:
     call: str
 
 
+# Which box a box-air packet came from, and its packet letters (data, calibration).
+BOX_TOWER = "tower"
+BOX_PSU = "psu"
+ENV_LETTERS = {BOX_TOWER: ("B", "C"), BOX_PSU: ("E", "F")}
+BOX_NAMES = {BOX_TOWER: "tower box", BOX_PSU: "supply box"}
+
+
 @dataclass
 class EnvPacket:
-    """$RB: raw BME280 (or BMP280) ADC values."""
+    """$RB (tower box) or $RE (supply box): raw BME280 (or BMP280) ADC values."""
 
     seq: int
     p_raw: int
@@ -102,15 +110,17 @@ class EnvPacket:
     chip: int          # 96 = BME280, 88 = BMP280 (no humidity), 0 = not found
     ok: bool
     call: str
+    box: str = BOX_TOWER
 
 
 @dataclass
 class EnvCalPacket:
-    """$RC: the BME280's 33 calibration bytes."""
+    """$RC (tower box) or $RF (supply box): the BME280's 33 calibration bytes."""
 
     chip: int
     cal: bytes
     call: str
+    box: str = BOX_TOWER
 
 
 def xor_checksum(body: str) -> int:
@@ -184,17 +194,19 @@ def parse_any(line: str):
                 return None
             return TiltPacket(seq=int(f[1]), x=int(f[2]), y=int(f[3]), z=int(f[4]), t_raw=int(f[5]),
                               ok=f[6] == "1", moving=f[7] == "1", call=f[8])
-        if body.startswith("RB,"):
+        if body.startswith(("RB,", "RE,")):
             f = body.split(",")
             if len(f) != 8:
                 return None
             return EnvPacket(seq=int(f[1]), p_raw=int(f[2]), t_raw=int(f[3]), h_raw=int(f[4]),
-                             chip=int(f[5]), ok=f[6] == "1", call=f[7])
-        if body.startswith("RC,"):
+                             chip=int(f[5]), ok=f[6] == "1", call=f[7],
+                             box=BOX_TOWER if body[1] == "B" else BOX_PSU)
+        if body.startswith(("RC,", "RF,")):
             f = body.split(",")
             if len(f) != 4 or len(f[2]) != 66:
                 return None
-            return EnvCalPacket(chip=int(f[1]), cal=bytes.fromhex(f[2]), call=f[3])
+            return EnvCalPacket(chip=int(f[1]), cal=bytes.fromhex(f[2]), call=f[3],
+                                box=BOX_TOWER if body[1] == "C" else BOX_PSU)
     except ValueError:
         return None
     return None
@@ -241,13 +253,14 @@ def format_tilt(p: TiltPacket) -> str:
 
 
 def format_env(p: EnvPacket) -> str:
-    """Inverse of parse_any for $RB."""
-    return _seal(f"RB,{p.seq},{p.p_raw},{p.t_raw},{p.h_raw},{p.chip},{int(p.ok)},{p.call}")
+    """Inverse of parse_any for $RB / $RE."""
+    return _seal(f"R{ENV_LETTERS[p.box][0]},{p.seq},{p.p_raw},{p.t_raw},{p.h_raw},{p.chip},"
+                 f"{int(p.ok)},{p.call}")
 
 
 def format_env_cal(p: EnvCalPacket) -> str:
-    """Inverse of parse_any for $RC."""
-    return _seal(f"RC,{p.chip},{p.cal.hex().upper()},{p.call}")
+    """Inverse of parse_any for $RC / $RF."""
+    return _seal(f"R{ENV_LETTERS[p.box][1]},{p.chip},{p.cal.hex().upper()},{p.call}")
 
 
 def format_reply(capture: int, cmd: str, text: str, call: str = "K2UA", chunk: int = 48) -> list[str]:
@@ -485,7 +498,8 @@ class CsvLog:
               "xv_pk_mv", "ref_lock", "temp1_c", "temp2_c", "uptime_s",
               "supply_at", "box_temp_c", "top_v_avg",
               "v_avg", "v_min", "v_max", "i_avg", "i_min", "i_max", "key_line", "key_line_v",
-              "elev_deg", "elev_raw_deg", "tilt_temp_c", "box_air_c", "box_rh", "box_hpa"]
+              "elev_deg", "elev_raw_deg", "tilt_temp_c", "box_air_c", "box_rh", "box_hpa",
+              "psu_air_c", "psu_rh", "psu_hpa"]
 
     def __init__(self, path: str):
         self.path = Path(path)
@@ -502,7 +516,7 @@ class CsvLog:
               pwr: PowerPacket | None = None, top: PowerPacket | None = None,
               dish: dict | None = None) -> None:
         """p None = supply-only row (tower silent). top = top-box reading when pwr is the base box's.
-        dish = latest elevation / box environment readings (keys as in CsvLog.HEADER), if any."""
+        dish = latest elevation / box air readings, both boxes (keys as in CsvLog.HEADER), if any."""
         def f3(x):
             return f"{x:.3f}"
 
@@ -525,8 +539,8 @@ class CsvLog:
             key = (["", ""] if p is None or p.ptt is None
                    else [int(p.ptt), "" if p.ptt_v is None else f"{p.ptt_v:.2f}"])
             d = dish or {}
-            extra = [d.get("elev_deg"), d.get("elev_raw_deg"), d.get("tilt_temp_c"),
-                     d.get("box_air_c"), d.get("box_rh"), d.get("box_hpa")]
+            extra = [d.get(k) for k in ("elev_deg", "elev_raw_deg", "tilt_temp_c", "box_air_c", "box_rh",
+                                        "box_hpa", "psu_air_c", "psu_rh", "psu_hpa")]
             extra = ["" if v is None else (f"{v:.4f}" if k < 2 else f"{v:.2f}") for k, v in enumerate(extra)]
             row = [time.strftime("%Y-%m-%d %H:%M:%S"), *tower, *supply, *power, *key, *extra]
             csv.writer(f).writerow(row)

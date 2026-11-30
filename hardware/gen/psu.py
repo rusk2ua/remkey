@@ -1,7 +1,7 @@
 """remtlm supply-box (PSU node) board for a Hammond 1590B.
 
-Nets follow docs/img/remtlm-psu-box-schematic.svg and remtlm-e220-schematic.svg,
-and the pin map in firmware/remtlm/config.h.
+Nets follow docs/img/remtlm-psu-box-schematic.svg, remtlm-psu-air-schematic.svg and
+remtlm-e220-schematic.svg, and the pin map in firmware/remtlm/config.h.
 """
 import sys
 from common import Board
@@ -73,7 +73,28 @@ b.text("C1 100uF", 85.75, 36.2, 0.8)
 for i, (x, y) in enumerate(((11.0, 4.5), (91.0, 4.5), (11.0, 47.5), (91.0, 47.5))):
     b.mount(f"H{i + 1}", x, y)
 
-b.ident("psu", 58.0, 3.4)
+# ---------------------------------------------------------------- Rev B: box air (BME280, 3.3 V I2C)
+# A BSS138 4-channel shifter in two 1x6 sockets above the Nano (only channels 3 and 4
+# used: SDA, SCL), an AMS1117-3.3 module for the sensor's supply, and J2 "AIR" for the
+# BME280 lead: SDA, SCL, 3V3, GND, the same order as the tower's J3.
+lv = ["LV4", "LV3", "GND", "LV", "LV2", "LV1"]
+hv = ["HV4", "HV3", "GND", "HV", "HV2", "HV1"]
+b.row("U4", 61.0, 4.6, lv, {"LV": "+3V3", "GND": "GND", "LV3": "SDA_3V3", "LV4": "SCL_3V3"},
+      "BSS138 4ch shifter, LV row (1x6 socket)", square_first=False, label_dy=1.6)
+b.row("U5", 61.0, 14.76, hv, {"HV": "+5V", "GND": "GND", "HV3": "SDA", "HV4": "SCL"},
+      "BSS138 4ch shifter, HV row (1x6 socket)", square_first=False, label_dy=-1.6)
+b.rect(59.6, 3.0, 75.1, 16.3)
+b.text("SHIFTER", 57.8, 9.7, 0.8, rot=90)
+# AMS1117 module: VIN, OUT, GND as printed on it
+b.row("U6", 78.0, 4.6, ["VIN", "OUT", "GND"], {"VIN": "+5V", "OUT": "+3V3", "GND": "GND"},
+      "AMS1117-3.3 module (1x3 socket)")
+b.text("3.3V REG  VIN OUT GND", 80.54, 1.8, 0.8)
+air = ["SDA", "SCL", "3V3", "GND"]
+b.row("J2", 77.5, 13.2, air, {"SDA": "SDA_3V3", "SCL": "SCL_3V3", "3V3": "+3V3", "GND": "GND"},
+      "BME280 lead (1x4, 0.1in)", label_dy=-1.6)
+b.text("AIR", 87.6, 13.2, 0.8)
+
+b.ident("psu", 36.0, 2.6)
 b.jlc_marker(77.0, 28.6)
 
 b.gnd_pour()

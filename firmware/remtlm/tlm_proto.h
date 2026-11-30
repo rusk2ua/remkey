@@ -67,13 +67,20 @@
 //   ok         1 = sensor answering; 0 = not found (values 0, sent every 30 s)
 //   cal        33 bytes in hex: registers 0x88-0xA1, then 0xE1-0xE7 (zeros on a BMP280)
 //
+// Supply-box environment (PSU with ENV_ENABLE, 0.8.0+): the same two packets from a
+// BME280 in the supply box, with their own letters so the host can tell the boxes
+// apart. Sent right behind a $RS, one of them per slot at most:
+//   $RE,<seq>,<p_raw>,<t_raw>,<h_raw>,<chip>,<ok>,<call>*HH     (fields as $RB)
+//   $RF,<chip>,<cal>,<call>*HH                                  (fields as $RC)
+//
 // HH is the XOR of every byte between '$' and '*', two upper-case hex digits.
 //
 // The base also prints status lines of its own on USB (never sent over the air):
 //   V:remtlm <version> base     at boot
 //   C:ok ch=77 freq_khz=927125  (or C:written first, or C:ERR ...) LoRa configuration
 //   E:bad packet #<n>           a packet that failed its checksum
-//   R:tower,<dBm> / R:psu,<dBm> signal strength of the packet just received (0.5.0+)
+//   R:tower,<dBm> / R:psu,<dBm> signal strength of the packet just received (0.5.0+;
+//                               $RS, $RE and $RF count as psu)
 //   N:<dBm>                     channel noise floor, every 10 s (0.5.0+)
 // Plain ASCII, no encryption: legal under Part 15 and Part 97 alike.
 #pragma once
@@ -198,20 +205,22 @@ static inline int tlmFormatTilt(char *buf, size_t len, const TiltData *d) {
   return tlmSeal(buf, len, n);
 }
 
-// Writes a complete $RB line including "\r\n". Returns its length, or 0.
-static inline int tlmFormatEnv(char *buf, size_t len, const EnvData *d) {
-  int n = snprintf(buf, len, "$RB,%u,%lu,%lu,%u,%u,%u,%s", (unsigned)d->seq,
+// Writes a complete box-air line including "\r\n": type 'B' ($RB, tower) or 'E'
+// ($RE, supply box). Returns its length, or 0.
+static inline int tlmFormatEnvType(char *buf, size_t len, char type, const EnvData *d) {
+  int n = snprintf(buf, len, "$R%c,%u,%lu,%lu,%u,%u,%u,%s", type, (unsigned)d->seq,
                    (unsigned long)d->pRaw, (unsigned long)d->tRaw, (unsigned)d->hRaw,
                    (unsigned)d->chip, (unsigned)d->ok, d->call);
   if (n <= 0 || (size_t)n >= len) return 0;
   return tlmSeal(buf, len, n);
 }
 
-// Writes a complete $RC line (BME280 calibration, TLM_CAL_BYTES in hex). Returns its length, or 0.
-static inline int tlmFormatEnvCal(char *buf, size_t len, uint8_t chip, const uint8_t *cal,
-                                  const char *call) {
+// Writes a complete BME280 calibration line (TLM_CAL_BYTES in hex): type 'C' ($RC,
+// tower) or 'F' ($RF, supply box). Returns its length, or 0.
+static inline int tlmFormatEnvCalType(char *buf, size_t len, char type, uint8_t chip,
+                                      const uint8_t *cal, const char *call) {
   static const char hex[] = "0123456789ABCDEF";
-  int n = snprintf(buf, len, "$RC,%u,", (unsigned)chip);
+  int n = snprintf(buf, len, "$R%c,%u,", type, (unsigned)chip);
   if (n <= 0 || (size_t)n + 2 * TLM_CAL_BYTES + strlen(call) + 8 > len) return 0;
   for (uint8_t i = 0; i < TLM_CAL_BYTES; i++) {
     buf[n++] = hex[cal[i] >> 4];
@@ -219,6 +228,15 @@ static inline int tlmFormatEnvCal(char *buf, size_t len, uint8_t chip, const uin
   }
   n += snprintf(buf + n, len - (size_t)n, ",%s", call);
   return tlmSeal(buf, len, n);
+}
+
+static inline int tlmFormatEnv(char *buf, size_t len, const EnvData *d) {
+  return tlmFormatEnvType(buf, len, 'B', d);
+}
+
+static inline int tlmFormatEnvCal(char *buf, size_t len, uint8_t chip, const uint8_t *cal,
+                                  const char *call) {
+  return tlmFormatEnvCalType(buf, len, 'C', chip, cal, call);
 }
 
 // Writes one $RK line for text[0..textLen). Text must already be sanitized.
@@ -249,12 +267,12 @@ static inline int tlmHexNibble(char c) {
   return -1;
 }
 
-// True if line (without CR/LF) is a $RT, $RP, $RS, $RK, $RA, $RB or $RC packet with a
-// correct checksum.
+// True if line (without CR/LF) is a $RT, $RP, $RS, $RK, $RA, $RB, $RC, $RE or $RF packet
+// with a correct checksum.
 static inline bool tlmValid(const char *line) {
   size_t n = strlen(line);
   if (n < 8 || line[0] != '$' || line[1] != 'R' || line[3] != ',') return false;
-  if (!strchr("TPSKABC", line[2])) return false;
+  if (!strchr("TPSKABCEF", line[2])) return false;
   if (line[n - 3] != '*') return false;
   int hi = tlmHexNibble(line[n - 2]), lo = tlmHexNibble(line[n - 1]);
   if (hi < 0 || lo < 0) return false;

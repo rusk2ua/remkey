@@ -90,6 +90,12 @@ int main() {
     std::printf("%s", big);
     big[strcspn(big, "\r\n")] = 0;
     if (!tlmValid(big)) { fails++; std::printf("FAIL env cal valid\n"); }
+    // the supply box's copy (0.8.0): same fields, letter F
+    m = tlmFormatEnvCalType(big, sizeof(big), 'F', 96, cal, "K2UA");
+    if (m <= 0 || m > 83) { fails++; std::printf("FAIL psu env cal length %d\n", m); }
+    std::printf("%s", big);
+    big[strcspn(big, "\r\n")] = 0;
+    if (!tlmValid(big)) { fails++; std::printf("FAIL psu env cal valid\n"); }
   }
   EnvData ed = {3, 415148, 519888, 27000, 96, 1, "K2UA"};
   if (tlmFormatEnv(buf, sizeof(buf), &ed) <= 0) { fails++; std::printf("FAIL env format\n"); }
@@ -97,6 +103,15 @@ int main() {
   ed = {4, 0, 0, 0, 0, 0, "K2UA"};                  // sensor not found
   tlmFormatEnv(buf, sizeof(buf), &ed);
   std::printf("%s", buf);
+  ed = {5, 415148, 519888, 27000, 96, 1, "K2UA"};   // the supply box's ($RE, 0.8.0)
+  if (tlmFormatEnvType(buf, sizeof(buf), 'E', &ed) <= 0) { fails++; std::printf("FAIL psu env format\n"); }
+  std::printf("%s", buf);
+  {
+    char line[TLM_MAX_LINE];
+    snprintf(line, sizeof line, "%s", buf);
+    line[strcspn(line, "\r\n")] = 0;
+    if (!tlmValid(line)) { fails++; std::printf("FAIL psu env valid\n"); }
+  }
   {
     EnvData worst = {255, 1048575, 1048575, 65535, 96, 1, "K2UA"};
     char big[TLM_MAX_LINE];

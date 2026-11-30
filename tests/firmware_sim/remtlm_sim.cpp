@@ -62,6 +62,13 @@ static void run(uint32_t ms) {
   return n;
 }
 
+// The last line sent that starts with prefix ("" if none).
+[[maybe_unused]] static std::string lastOf(const char *prefix) {
+  for (size_t i = sent.size(); i-- > 0;)
+    if (sent[i].second.rfind(prefix, 0) == 0) return sent[i].second;
+  return "";
+}
+
 [[maybe_unused]] static std::string rtLine(uint16_t seq) {
   char buf[TLM_MAX_LINE];
   TlmData d = {seq, 100, 50, 0, 1, 250, 300, 60, 0, 12000, "K2UA"};
@@ -82,7 +89,7 @@ static void testPsu() {
   ina.shunt = 1600;     // 4.0 mV across 3.75 mOhm = 1066 mA
   dallas.count = 1;
   boot();
-  CHECK(Serial.out.find("V:remtlm 0.7.1 psu") != std::string::npos, "version line: %s", Serial.out.c_str());
+  CHECK(Serial.out.find("V:remtlm 0.8.0 psu") != std::string::npos, "version line: %s", Serial.out.c_str());
   CHECK(e220.cfg.TRANSMISSION_MODE.enableRSSI == RSSI_DISABLED, "psu keeps the RSSI byte off");
   CHECK(Serial.out.find("I:INA226 ok at 0x40") != std::string::npos, "INA226 found at 0x40");
 
@@ -90,8 +97,9 @@ static void testPsu() {
   run(7000);
   int n = count("$RS,", 0, 7000);
   CHECK(n == 3, "free-running $RS in 7 s: %d (want 3)", n);
-  CHECK(count("$RT,") == 0 && count("$RP,") == 0, "PSU sends only $RS");
-  const std::string &last = sent.back().second;
+  CHECK(count("$RT,") == 0 && count("$RP,") == 0 && count("$RB,") == 0 && count("$RC,") == 0,
+        "PSU sends only its own packets");
+  const std::string last = lastOf("$RS,");
   CHECK(tlmValid(last.c_str()), "valid $RS: %s", last.c_str());
   CHECK(last.find(",14000,14000,14000,1066,1066,1066,1,214,") != std::string::npos,
         "fields (14.000 V, 1.066 A, 21.4 C): %s", last.c_str());
@@ -106,8 +114,10 @@ static void testPsu() {
   CHECK(Serial.out.find("I:tower heard") != std::string::npos, "tower heard");
   CHECK(count("$RS,") == 6, "one $RS per tower $RT: %d", count("$RS,"));
   uint32_t rtAt = t0;
-  for (int k = 0; k < 6 && k < (int)sent.size(); k++) {
-    uint32_t dt = sent[k].first - rtAt;
+  std::vector<uint32_t> rsAt;
+  for (auto &q : sent) if (q.second.rfind("$RS,", 0) == 0) rsAt.push_back(q.first);
+  for (int k = 0; k < 6 && k < (int)rsAt.size(); k++) {
+    uint32_t dt = rsAt[k] - rtAt;
     CHECK(dt >= PSU_SLOT_DELAY_MS && dt <= PSU_SLOT_DELAY_MS + 2,
           "slot %d at +%u ms after $RT (want ~%lu)", k, dt, PSU_SLOT_DELAY_MS);
     rtAt += k < 3 ? 2000 : 500;
@@ -137,6 +147,8 @@ static void testPsu() {
   CHECK(count("$RS,") >= 2, "free-running resumed: %d $RS in 8 s", count("$RS,"));
   CHECK(!sent.empty() && sent.front().first - lastRt >= PSU_TOWER_LOST_MS,
         "nothing until the tower is declared lost (first at +%u)", sent.empty() ? 0 : sent.front().first - lastRt);
+  CHECK(sent.empty() || sent.front().second.rfind("$RS,", 0) == 0, "an $RS leads: %s",
+        sent.empty() ? "" : sent.front().second.c_str());
 
   // 6a. A few failed reads in a row (a byte arriving mid-transaction) are tolerated
   ina.present = false;
@@ -144,8 +156,8 @@ static void testPsu() {
   ina.present = true;
   sent.clear();
   run(4100);
-  CHECK(!sent.empty() && sent.back().second.find(",1066,1066,1066,1,") != std::string::npos,
-        "short I2C glitch tolerated: %s", sent.empty() ? "(none)" : sent.back().second.c_str());
+  CHECK(!lastOf("$RS,").empty() && lastOf("$RS,").find(",1066,1066,1066,1,") != std::string::npos,
+        "short I2C glitch tolerated: %s", lastOf("$RS,").c_str());
 
   // 6b. No I2C while the E220's AUX is low (it is passing a packet to the Nano)
   sim.pinIn[PIN_E220_AUX] = LOW;
@@ -155,20 +167,20 @@ static void testPsu() {
   ina.shunt = 1600;
   sent.clear();
   run(2100);
-  CHECK(!sent.empty() && sent.back().second.find("2666") == std::string::npos,
-        "no INA226 reads while AUX low: %s", sent.empty() ? "(none)" : sent.back().second.c_str());
+  CHECK(!lastOf("$RS,").empty() && lastOf("$RS,").find("2666") == std::string::npos,
+        "no INA226 reads while AUX low: %s", lastOf("$RS,").c_str());
 
   // 6c. INA226 disappears: ok=0 and zeros, then recovers
   ina.present = false;
   sent.clear();
   run(4500);
-  CHECK(!sent.empty() && sent.back().second.find(",0,0,0,0,0,0,0,") != std::string::npos,
-        "INA226 gone -> ok 0: %s", sent.empty() ? "(none)" : sent.back().second.c_str());
+  CHECK(!lastOf("$RS,").empty() && lastOf("$RS,").find(",0,0,0,0,0,0,0,") != std::string::npos,
+        "INA226 gone -> ok 0: %s", lastOf("$RS,").c_str());
   ina.present = true;
   sent.clear();
   run(12000);
-  CHECK(!sent.empty() && sent.back().second.find(",1066,1066,1066,1,") != std::string::npos,
-        "INA226 back: %s", sent.empty() ? "(none)" : sent.back().second.c_str());
+  CHECK(!lastOf("$RS,").empty() && lastOf("$RS,").find(",1066,1066,1066,1,") != std::string::npos,
+        "INA226 back: %s", lastOf("$RS,").c_str());
 
   // 6d. A module strapped to another address (A1 to VS: 0x44) is found by the search
   ina.present = false;
@@ -179,8 +191,8 @@ static void testPsu() {
   sent.clear();
   run(12000);
   CHECK(Serial.out.find("I:INA226 ok at 0x44") != std::string::npos, "found at 0x44: %s", Serial.out.c_str());
-  CHECK(!sent.empty() && sent.back().second.find(",1066,1066,1066,1,") != std::string::npos,
-        "readings at 0x44: %s", sent.empty() ? "(none)" : sent.back().second.c_str());
+  CHECK(!lastOf("$RS,").empty() && lastOf("$RS,").find(",1066,1066,1066,1,") != std::string::npos,
+        "readings at 0x44: %s", lastOf("$RS,").c_str());
   ina.present = false;                  // nothing anywhere in 0x40-0x4F
   Serial.out.clear();
   run(12000);
@@ -189,15 +201,77 @@ static void testPsu() {
   run(12000);
   sent.clear();
   run(4100);
-  CHECK(!sent.empty() && sent.back().second.find(",1066,1066,1066,1,") != std::string::npos,
-        "back at 0x44: %s", sent.empty() ? "(none)" : sent.back().second.c_str());
+  CHECK(!lastOf("$RS,").empty() && lastOf("$RS,").find(",1066,1066,1066,1,") != std::string::npos,
+        "back at 0x44: %s", lastOf("$RS,").c_str());
 
   // 7. Reverse shunt reads negative
   ina.shunt = (uint16_t)(int16_t)-1600;
   sent.clear();
   run(4100);
-  CHECK(!sent.empty() && sent.back().second.find(",-1066,-1066,-1066,") != std::string::npos,
-        "negative current: %s", sent.empty() ? "(none)" : sent.back().second.c_str());
+  CHECK(!lastOf("$RS,").empty() && lastOf("$RS,").find(",-1066,-1066,-1066,") != std::string::npos,
+        "negative current: %s", lastOf("$RS,").c_str());
+}
+#endif
+
+#if REMTLM_ROLE == ROLE_PSU && ENV_ENABLE
+// Supply-box air (0.8.0): BME280 readings as $RE and its calibration as $RF, right
+// behind a $RS in the slot, at most one of them per slot; "not found" every 30 s.
+static void testPsuAir() {
+  std::printf("psu air\n");
+  // Not fitted (the start of testPsu): a "not found" $RE now and then, nothing else.
+  bme.present = true;
+  bme.chip = 0x60;
+  const uint8_t calHead[4] = {0x70, 0x6B, 0x43, 0x67};
+  for (int i = 0; i < 4; i++) bme.regs[0x88 + i] = calHead[i];
+  bme.set(415148, 519888, 27000);
+  Serial.out.clear();
+  sent.clear();
+  run(SENSOR_RETRY_MS + 100);
+  CHECK(Serial.out.find("I:BME280 ok") != std::string::npos, "supply-box BME280 found by the retry");
+  // Tower $RT every 2 s for 30 s
+  sent.clear();
+  for (int k = 0; k < 15; k++) {
+    loraSerial.feed(rtLine((uint16_t)(200 + k)) + "\r\n");
+    run(2000);
+  }
+  int rs = 0, re = 0, rf = 0, extraPerSlot = 0, badOrder = 0;
+  for (size_t i = 0; i < sent.size(); i++) {
+    const std::string &l = sent[i].second;
+    CHECK(tlmValid(l.c_str()), "valid: %s", l.c_str());
+    if (l.rfind("$RS,", 0) == 0) {
+      rs++;
+      int extra = 0;
+      for (size_t j = i + 1; j < sent.size() && sent[j].first == sent[i].first; j++) extra++;
+      if (extra > 1) extraPerSlot++;
+    } else if (l.rfind("$RE,", 0) == 0 || l.rfind("$RF,", 0) == 0) {
+      if (i == 0 || sent[i - 1].first != sent[i].first || sent[i - 1].second.rfind("$RS,", 0) != 0) badOrder++;
+      if (l[2] == 'E') {
+        re++;
+        CHECK(l.find(",415148,519888,27000,96,1,K2UA*") != std::string::npos, "$RE: %s", l.c_str());
+      } else {
+        rf++;
+        CHECK(l.rfind("$RF,96,706B4367", 0) == 0, "$RF: %s", l.c_str());
+      }
+    } else {
+      CHECK(false, "unexpected from the supply box: %s", l.c_str());
+    }
+  }
+  CHECK(rs == 15, "one $RS per tower $RT: %d", rs);
+  CHECK(re >= 2 && re <= 3, "$RE every 10 s: %d in 30 s", re);
+  CHECK(rf == 1, "calibration once after the sensor was found: %d", rf);
+  CHECK(extraPerSlot == 0, "at most one air packet behind each $RS: %d slots had more", extraPerSlot);
+  CHECK(badOrder == 0, "air packets only right behind a $RS: %d", badOrder);
+  // Sensor gone: "not answering", then $RE ok=0 every 30 s
+  bme.present = false;
+  sent.clear();
+  for (int k = 0; k < 40; k++) {
+    loraSerial.feed(rtLine((uint16_t)(300 + k)) + "\r\n");
+    run(2000);
+  }
+  CHECK(Serial.out.find("I:BME280 not answering") != std::string::npos, "supply-box BME280 gone");
+  int gone = 0;
+  for (auto &q : sent) if (q.second.rfind("$RE,", 0) == 0 && q.second.find(",0,0,0,0,0,K2UA*") != std::string::npos) gone++;
+  CHECK(gone >= 1 && gone <= 3, "$RE ok=0 every 30 s while missing: %d in 80 s", gone);
 }
 #endif
 
@@ -208,7 +282,7 @@ static void testTower() {
   ina.shunt = 2400;     // 6 mV -> 1600 mA
   dallas.count = 2;
   boot();
-  CHECK(Serial.out.find("V:remtlm 0.7.1 tower") != std::string::npos, "version line");
+  CHECK(Serial.out.find("V:remtlm 0.8.0 tower") != std::string::npos, "version line");
   CHECK(e220.cfg.TRANSMISSION_MODE.enableRSSI == RSSI_DISABLED, "tower keeps the RSSI byte off");
   CHECK(Serial.out.find("I:temperature probes=2") != std::string::npos, "two probes");
   run(4600);
@@ -481,6 +555,22 @@ static void testBase() {
     CHECK(Serial.out.find(ras.substr(0, ras.size() - 2)) != std::string::npos, "$RA forwarded: %s", Serial.out.c_str());
     CHECK(Serial.out.find("R:tower,-88") != std::string::npos, "$RA counts as the tower's: %s", Serial.out.c_str());
   }
+  {
+    EnvData ed = {4, 415148, 519888, 27000, 96, 1, "K2UA"};
+    char re[TLM_MAX_LINE], rf[TLM_MAX_LINE];
+    tlmFormatEnvType(re, sizeof(re), 'E', &ed);
+    uint8_t cal[TLM_CAL_BYTES] = {0x70, 0x6B};
+    tlmFormatEnvCalType(rf, sizeof(rf), 'F', 96, cal, "K2UA");
+    Serial.out.clear();
+    loraSerial.feed(std::string(re) + std::string(1, (char)0xB0) + std::string(rf) + std::string(1, (char)0xB1));
+    run(30);
+    std::string res(re), rfs(rf);
+    CHECK(Serial.out.find(res.substr(0, res.size() - 2)) != std::string::npos, "$RE forwarded: %s", Serial.out.c_str());
+    CHECK(Serial.out.find(rfs.substr(0, rfs.size() - 2)) != std::string::npos, "$RF forwarded: %s", Serial.out.c_str());
+    CHECK(Serial.out.find("R:psu,-80") != std::string::npos && Serial.out.find("R:psu,-79") != std::string::npos,
+          "$RE and $RF count as the supply box's: %s", Serial.out.c_str());
+    CHECK(Serial.out.find("E:bad") == std::string::npos, "no bad packets: %s", Serial.out.c_str());
+  }
   CHECK(loraSerial.out.empty(), "base never transmits");
   CHECK(e220.cfg.TRANSMISSION_MODE.enableRSSI == RSSI_ENABLED, "base turns on the RSSI byte");
   CHECK(e220.cfg.OPTION.RSSIAmbientNoise == RSSI_AMBIENT_NOISE_ENABLED, "base turns on the noise register");
@@ -531,6 +621,9 @@ static void testBase() {
 int main() {
 #if REMTLM_ROLE == ROLE_PSU
   testPsu();
+#if ENV_ENABLE
+  testPsuAir();
+#endif
 #elif REMTLM_ROLE == ROLE_TOWER
   testTower();
 #if TILT_ENABLE

@@ -207,10 +207,10 @@ def test_hub_environment_alerts(tmp_path):
     h, _ = hub(tmp_path, env_rh_warn=85.0, env_dew_margin_c=3.0, env_altitude_m=300.0)
     # a reading before the calibration has arrived: waits for it
     h.on_line(format_env(EnvPacket(1, 415148, 519888, 27000, 96, True, "K2UA")))
-    assert h.env["waiting"]
+    assert h.env["tower"]["waiting"]
     h.on_line(format_env_cal(EnvCalPacket(96, cal_bytes(), "K2UA")))
     h.on_line(format_env(EnvPacket(2, 415148, 519888, 27000, 96, True, "K2UA")))
-    e = h.env
+    e = h.env["tower"]
     assert not e["waiting"] and e["temp_c"] == pytest.approx(25.08, abs=0.01)
     assert e["hpa"] == pytest.approx(1006.53, abs=0.01) and e["sea_hpa"] > e["hpa"]
     assert e["dew_c"] == pytest.approx(dew_point_c(e["temp_c"], e["rh"]))
@@ -220,7 +220,8 @@ def test_hub_environment_alerts(tmp_path):
     wet = next(r for r in range(27000, 65535, 250) if cal.compensate(415148, 519888, r)[2] >= 98.0)
     h.on_line(format_env(EnvPacket(3, 415148, 519888, wet, 96, True, "K2UA")))
     msgs = [a["msg"] for a in h.alerts]
-    assert any("humidity HIGH" in m for m in msgs) and any("near CONDENSATION" in m for m in msgs)
+    assert any("tower box humidity HIGH" in m for m in msgs)
+    assert any("tower box near CONDENSATION" in m for m in msgs)
     h.on_line(format_env(EnvPacket(4, 415148, 519888, 27000, 96, True, "K2UA")))
     msgs = [a["msg"] for a in h.alerts]
     assert any("humidity back to" in m for m in msgs) and any("clear of its dew point" in m for m in msgs)
@@ -231,7 +232,7 @@ def test_hub_environment_alerts(tmp_path):
     # BMP280: no humidity, so no humidity alerts
     h.on_line(format_env_cal(EnvCalPacket(88, cal_bytes(), "K2UA")))
     h.on_line(format_env(EnvPacket(5, 415148, 519888, 0, 88, True, "K2UA")))
-    assert h.env["rh"] is None and h.env["dew_c"] is None
+    assert h.env["tower"]["rh"] is None and h.env["tower"]["dew_c"] is None
     h.on_line(format_env(EnvPacket(6, 0, 0, 0, 0, False, "K2UA")))
     assert any("BME280) not answering" in a["msg"] for a in h.alerts)
 

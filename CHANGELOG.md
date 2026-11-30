@@ -19,6 +19,37 @@ firmware and the remtlm telemetry firmware each carry their own version.
 - `hardware/REVISIONS.md`: the three Rev A boards built and bench-tested together with
   0.7.1, with what was learned (INA226 at 0x44 on RK-301; `PTT_SENSE=0` on RK-302 Rev A).
 
+## 2026-11-30 (remtlm 0.8.0, host 0.12.0, RK-301 Rev B)
+
+### remtlm firmware
+- Supply box air: the PSU role reads a BME280 (or BMP280) like the tower box, sending raw
+  readings as `$RE` every 10 s and the calibration as `$RF` every 5 minutes, right behind
+  its `$RS` in the slot after each tower `$RT`, at most one of them per slot. "Not found"
+  every 30 s when missing. `ENV_ENABLE` covers both roles.
+- **Reflash the base** with 0.8.0: older base firmware rejects `$RE`/`$RF`. The base counts
+  them as the supply box's for `R:psu` signal strength.
+- PSU image 66% of flash, 48% of RAM; tower and base unchanged in behavior.
+
+### Host
+- Box air per box ("tower", "psu"): calibration, readings, alerts with the same limits
+  (`env_rh_warn`, `env_dew_margin_c`) naming their box, `psu_air_c`/`psu_rh`/`psu_hpa` in
+  the CSV, both boxes in `tlmview` and the cloud summary. `env_psu_altitude_m` for the
+  supply box's sea-level pressure. 3-hour pressure trend for each box.
+- Long-term box air archive: one row per box per minute, one CSV per UTC day, kept for good
+  in `env-archive/` next to the telemetry CSV (`env_archive_dir`), and uploaded with the
+  cloud copy to `data/archive/env/` with an index page (every 5 minutes, only changed files,
+  backlog a few files per round).
+- Dashboard: a "Box environment" card with both boxes side by side (temperature, humidity,
+  dew point and margin, pressure, sea-level pressure, 3-hour trend, since reset), and a
+  collapsible "Historical Environmental Data" section at the bottom with temperature and dew
+  point, humidity and pressure charts for both boxes. Tower box air left the dish card and
+  the temperatures chart. Redeploy the cloud page (`cloud/deploy.sh`).
+
+### Hardware
+- RK-301 Rev B: BSS138 shifter (channels 3 and 4), AMS1117-3.3 and J2 "AIR" above the Nano
+  for the supply box's BME280. `docs/img/remtlm-psu-air-schematic.svg`; hand-wiring table
+  for Rev A in the README.
+
 ## 2026-11-30 (docs)
 
 - The 0.7.0 notes wrongly said the base Nano didn't need reflashing. It does: a base older
