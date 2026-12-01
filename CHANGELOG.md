@@ -19,6 +19,19 @@ firmware and the remtlm telemetry firmware each carry their own version.
 - `hardware/REVISIONS.md`: the three Rev A boards built and bench-tested together with
   0.7.1, with what was learned (INA226 at 0x44 on RK-301; `PTT_SENSE=0` on RK-302 Rev A).
 
+## 2026-12-01 (host 0.12.1)
+
+### Dashboard
+- Calmer charts: a centered moving average that restarts at gaps, with a window that grows
+  with the range shown (supply voltage 60 s, current average 20 s, temperatures 2 min; box
+  air 10 min, 20 min at 12 h). The current's peak and the PA output aren't smoothed. The
+  legend says how much each chart is smoothed.
+- Minimum vertical spans, so noise below what matters draws flat: supply 1 V (100 mV
+  shows as a tenth of the chart), current 1 A from zero, temperatures 5 °C, humidity
+  10% RH, pressure 3 hPa, elevation 1°, PA output 50 mV (1 W calibrated).
+- Box environment card: a box whose sensor isn't answering shows that once, in its Sensor
+  row, and dashes in the rest of its column.
+
 ## 2026-11-30 (supply box air sensor prototype)
 
 - `docs/prototype/proto-psu-sensors.svg/.png`: an ElectroCookie layout for adding the

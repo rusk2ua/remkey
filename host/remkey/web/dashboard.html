@@ -148,6 +148,7 @@ ol#alerts time { color: var(--text-muted); font-variant-numeric: tabular-nums; f
 .moving.on { visibility: visible; }
 @keyframes pulse { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .moving::before { animation: none; } }
+.legend .smoothed { color: var(--text-muted); font-style: italic; }
 .envgrid { display: grid; grid-template-columns: max-content 1fr 1fr; gap: 4px 14px; font-variant-numeric: tabular-nums; }
 .envgrid .hd { color: var(--text-secondary); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--grid); padding-bottom: 3px; }
 .envgrid .k { color: var(--text-muted); }
@@ -542,12 +543,8 @@ function renderEnv(L) {
   if (!E.tower && !E.psu) return;
   const X = S.extremes || {};
   const ages = [];
-  const cell = (e, f) => {
-    if (!e) return st("off", "not heard");
-    if (!e.ok) return st("bad", "not answering");
-    if (e.waiting) return st("off", "waiting for calibration");
-    return f(e);
-  };
+  // the Sensor row says why a box has no readings; the rest of its column just shows a dash
+  const cell = (e, f) => (!e || !e.ok || e.waiting) ? "—" : f(e);
   const rowsDef = [
     ["Sensor", (e, alt, key) => e ? (!e.ok ? st("bad", "BME280 not answering")
       : e.waiting ? st("off", "waiting for its calibration (every 5 min)")
@@ -607,7 +604,7 @@ function chartDefs() {
   const thr = (v, label) => v ? [{ y: v, label }] : [];
   return {
     "ch-volt": {
-      unit: "V", d: 2,
+      unit: "V", d: 2, minSpan: 1.0, smooth: 60,
       band: sup.t.length ? { t: sup.t, lo: sup.v_min, hi: sup.v_max, color: "--band-1", name: "min–max at base" } : null,
       series: [
         { name: "at tower base (avg)", color: "--series-1", t: sup.t, y: sup.v_avg },
@@ -616,15 +613,17 @@ function chartDefs() {
       thresholds: [...thr(L.v_min_alert, `low alert ${L.v_min_alert} V`), ...thr(L.v_max_alert, `high alert ${L.v_max_alert} V`)],
     },
     "ch-amp": {
-      unit: "A", d: 2,
+      // the one chart that stays quick: keying shows in the current, so the peak is
+      // never smoothed and the average only lightly
+      unit: "A", d: 2, minSpan: 1.0, smooth: 20, zero: true,
       series: [
         { name: "average", color: "--series-1", t: sup.t, y: sup.i_avg },
-        { name: "peak", color: "--series-2", t: sup.t, y: sup.i_max },
+        { name: "peak", color: "--series-2", t: sup.t, y: sup.i_max, smooth: false },
       ],
       thresholds: [...thr(L.i_max_alert, `peak alert ${L.i_max_alert} A`)],
     },
     "ch-temp": {
-      unit: "°C", d: 1,
+      unit: "°C", d: 1, minSpan: 5, smooth: 120,
       series: [
         { name: boxName, color: "--series-1", t: sup.t, y: sup.temp },
         { name: names[0], color: "--series-2", t: tow.t, y: tow.t1 },
@@ -633,12 +632,12 @@ function chartDefs() {
       thresholds: [],
     },
     "ch-elev": {
-      unit: "°", d: 2,
+      unit: "°", d: 2, minSpan: 1,
       series: [{ name: "dish elevation", color: "--series-1", t: dish.t, y: dish.elev }],
       thresholds: [],
     },
     "ch-pa": {
-      unit: H.pa_unit, d: H.pa_unit === "W" ? 1 : 0,
+      unit: H.pa_unit, d: H.pa_unit === "W" ? 1 : 0, minSpan: H.pa_unit === "W" ? 1 : 50,
       series: [
         { name: "peak", color: "--series-1", t: tow.t, y: tow.pa_pk },
         { name: "average", color: "--series-2", t: tow.t, y: tow.pa_avg },
@@ -650,7 +649,8 @@ function chartDefs() {
 }
 
 // Historical environmental data: both boxes, from HE (its own range). Each line is a
-// named series: tower box and supply box, and each box's dew point.
+// named series: tower box and supply box, and each box's dew point. Box air changes
+// slowly, so these smooth hardest: 10 minutes, 20 at 12 h.
 function envChartDefs() {
   if (!HE) return {};
   const none = { t: [], air: [], rh: [], hpa: [], dew: [] };
@@ -662,7 +662,7 @@ function envChartDefs() {
   ];
   return {
     "ch-env-temp": {
-      h: HE, unit: "°C", d: 1,
+      h: HE, unit: "°C", d: 1, minSpan: 5, smooth: 600, smoothDiv: 36,
       series: both("air", [
         ...(tw.t.length ? [{ name: "tower box dew point", color: "--series-3", t: tw.t, y: tw.dew }] : []),
         ...(ps.t.length ? [{ name: "supply box dew point", color: "--series-4", t: ps.t, y: ps.dew }] : []),
@@ -670,10 +670,10 @@ function envChartDefs() {
       thresholds: [],
     },
     "ch-env-rh": {
-      h: HE, unit: "%", d: 0, series: both("rh"),
+      h: HE, unit: "%", d: 0, minSpan: 10, smooth: 600, smoothDiv: 36, series: both("rh"),
       thresholds: L.env_rh_warn ? [{ y: L.env_rh_warn, label: `alert ${L.env_rh_warn}% RH` }] : [],
     },
-    "ch-env-hpa": { h: HE, unit: "hPa", d: 1, series: both("hpa"), thresholds: [] },
+    "ch-env-hpa": { h: HE, unit: "hPa", d: 1, minSpan: 3, smooth: 600, smoothDiv: 36, series: both("hpa"), thresholds: [] },
   };
 }
 const ENV_CHARTS = ["ch-env-temp", "ch-env-rh", "ch-env-hpa"];
@@ -688,15 +688,58 @@ function drawEnv() {
   for (const [id, def] of Object.entries(envChartDefs())) drawChart(id, def);
 }
 
+// Centered moving average over a time window (seconds), restarting at gaps in the data
+// so a line never bridges a stretch with no readings. Nulls stay null.
+function smoothSeries(t, y, win, gap) {
+  const out = new Array(y.length).fill(null);
+  let a = 0, b = 0, sum = 0, n = 0;            // window [a, b) of the current run
+  let start = 0;
+  for (let i = 0; i < y.length; i++) {
+    if (i > 0 && t[i] - t[i - 1] > gap) {       // a gap: start a new run
+      start = i; a = b = i; sum = 0; n = 0;
+    }
+    if (y[i] === null) continue;
+    if (b < i) b = i;
+    while (b < y.length && t[b] - t[i] <= win / 2 && (b === start || t[b] - t[b - 1] <= gap)) {
+      if (y[b] !== null) { sum += y[b]; n++; }
+      b++;
+    }
+    while (a < i && t[i] - t[a] > win / 2) {
+      if (y[a] !== null) { sum -= y[a]; n--; }
+      a++;
+    }
+    out[i] = n ? sum / n : y[i];
+  }
+  return out;
+}
+
+function fmtWin(sec) {
+  return sec >= 120 ? `${Math.round(sec / 60)} min` : `${Math.round(sec)} s`;
+}
+
 function drawChart(id, def) {
   const box = document.getElementById(id);
   const canvas = $("canvas", box), none = $(".none", box), legend = $(".legend", box);
+  const Hx0 = def.h || H;
+  // Smoothing: the window grows with the range shown, so a 12 h view is as calm as a
+  // 1 h one. Series marked smooth: false (peaks) are drawn as they came.
+  let win = 0;
+  if (def.smooth) {
+    win = Math.max(def.smooth, (Hx0.until - Hx0.since) / (def.smoothDiv || 90));
+    if (win > Hx0.step_s * 1.5) {
+      def = { ...def, series: def.series.map(s => s.smooth === false ? s
+        : { ...s, y: smoothSeries(s.t, s.y, win, Hx0.step_s * 3.5) }) };
+    } else {
+      win = 0;
+    }
+  }
   const series = def.series.filter(s => s.y.some(v => v !== null));
   // legend (series identity never by color alone: names sit next to swatches)
   legend.replaceChildren();
   for (const s of series) legend.append(el("span", {}, Object.assign(el("i"), { style: `background:var(${s.color})` }), s.name));
   if (def.band && series.length) legend.append(el("span", {}, Object.assign(el("i", { class: "band" }), { style: `background:var(${def.band.color})` }), def.band.name));
   if (def.shade && def.shade.on.some(Boolean)) legend.append(el("span", {}, Object.assign(el("i", { class: "band" }), { style: `background:var(${def.shade.color})` }), def.shade.name));
+  if (win && series.length) legend.append(el("span", { class: "smoothed", text: `smoothed over ${fmtWin(win)}` }));
 
   const dpr = window.devicePixelRatio || 1;
   const W = canvas.clientWidth, Hh = canvas.clientHeight;
@@ -718,6 +761,12 @@ function drawChart(id, def) {
   const span0 = hi - lo || Math.max(Math.abs(hi) * 0.02, 0.1);
   for (const t of def.thresholds) if (t.y >= lo - span0 && t.y <= hi + span0) take(t.y);
   if (def.zero) lo = Math.min(lo, 0);
+  // a floor on the vertical span, so readings steadier than the chart needs to show
+  // (e.g. 100 mV of supply, 100 mA of current) draw as the flat lines they are
+  if (def.minSpan && hi - lo < def.minSpan) {
+    if (def.zero) hi = lo + def.minSpan;
+    else { const c = (hi + lo) / 2; lo = c - def.minSpan / 2; hi = c + def.minSpan / 2; }
+  }
   let span = hi - lo; if (span <= 0) { span = Math.max(Math.abs(hi) * 0.02, 0.1); lo -= span / 2; hi += span / 2; }
   lo -= span * 0.08; hi += span * 0.08; if (def.zero && lo < 0) lo = 0;
   for (const t of def.thresholds) if (t.y >= lo && t.y <= hi) legend.append(el("span", {}, el("i", { class: "dash" }), t.label));
