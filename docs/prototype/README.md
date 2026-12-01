@@ -76,6 +76,21 @@ This board adds the ADXL355 (dish elevation) and the BME280 (temperature, humidi
 - **BME280:** anywhere in the box away from the buck and the Nano, on its lead to C2–C5. CSB to 3.3 V (I2C mode) and SDO to GND (0x76) or 3.3 V (0x77); most breakouts strap these already.
 - The firmware finds either address of each sensor by itself, and it tells a real BME280 from a BMP280 (no humidity).
 
+### Supply box air sensor board (BME280, for a RK-301 Rev A)
+
+![Supply box air sensor board](proto-psu-sensors.png)
+
+This board adds a BME280 (temperature, humidity and pressure inside the box) to a RK-301 Rev A supply box. It's the tower sensor board's shifter layout with one addition: the RK-301 has no 3.3 V supply, so an AMS1117-3.3 module on this board makes it. (RK-301 Rev B has all of this on the board, with the lead going to J2 "AIR".)
+
+1. **The shifter** in two 1x6 sockets, exactly as on the tower sensor board: LV1 in D2 … LV4 in D7, HV1 in F2 … HV4 in F7. Channel 1 carries SDA, channel 2 SCL; rows 6 and 7 hold the unused channels. Column E rows 2–7 are under the module: leave them empty.
+2. **The regulator,** an AMS1117-3.3 module standing in a 1x3 socket: VIN in C9, OUT in C10, GND in C11. If your module's pins come in a different order, turn the module so each pin still lands on its row (row 9 +5 V, row 10 +3.3 V, row 11 GND).
+3. **Four jumpers:** I4–I9 and F9–E9 carry +5 V from the shifter's HV row to the regulator's VIN; A10–A4 takes the regulator's 3.3 V to row 4 (the shifter's LV pin and the sensor); B11–B5 ties the regulator's GND to row 5.
+4. **The BME280 lead** in C2–C5, top to bottom SDA, SCL, 3V3, GND: the same order as the tower's, so either lead fits.
+5. **Four wires to the Rev A board,** all from the INA226 module's socket (U2), whose last four pins are SDA, SCL, GND and VCC side by side: J2 → SDA, J3 → SCL, J4 → VCC (+5 V), J5 → GND. Solder them to those pins on the underside; the INA226 and the Nano stay in their sockets.
+6. **Before the BME280 goes in:** with the supply box powered, row 9 reads 5 V, row 4 and row 10 on the left read 3.3 V, and row 4 on the right reads 5 V. Rows 2 and 3 idle at 3.3 V on the left and 5 V on the right.
+
+Mount the board on foam tape on the lid or a wall, away from the buck converter, and put the BME280 at the end of its lead in the coolest spot, away from the buck, the shunt and the Nano. Firmware: remtlm 0.8.0 or later on the supply box **and** the base. The supply box prints `I:BME280 ok` within 5 seconds of finding the sensor; no reflash needed.
+
 ## Nano screw terminals
 
 **Shack Nano** (BASE firmware; USB to the shack PC):
@@ -178,6 +193,11 @@ This board adds the ADXL355 (dish elevation) and the BME280 (temperature, humidi
 | 2 | 1x4 header | Tower sensor board: B2–B5 (ADXL355 lead), C2–C5 (BME280 lead) |
 | 1 | ADXL355 breakout | Dish plate, I2C (see the straps above) |
 | 1 | BME280 breakout | Inside the tower-top box, I2C |
+| 1 | BSS138 4-channel level shifter | Supply box air sensor board: two 1x6 sockets, D2–D7 and F2–F7 |
+| 1 | AMS1117-3.3 module | Supply box air sensor board: 1x3 socket, C9–C11 |
+| 2 | 1x6 female header, 1 1x3 female header | Supply box air sensor board: sockets for the shifter and the regulator |
+| 1 | 1x4 header | Supply box air sensor board: C2–C5 (BME280 lead) |
+| 1 | BME280 breakout | Inside the supply box, I2C |
 
 ## Bring-up order
 

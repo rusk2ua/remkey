@@ -875,19 +875,19 @@ From supply-box firmware 0.8.0 and host 0.12.0, the supply box at the tower base
 The supply box's I2C runs at 5 V (the INA226 module is on it) and the BME280 board you have is 3.3 V only, so it needs the same shifter and regulator as the tower box:
 
 - **RK-301 Rev B:** both plug into the board above the Nano, and the BME280 lead goes to J2 "AIR": SDA, SCL, 3V3, GND from the square pad, the same order as the tower's J3.
-- **RK-301 Rev A:** wire a BSS138 4-channel shifter module and an AMS1117-3.3 module by hand. Tap the bus at the INA226 socket's pins (solder to them on the underside):
+- **RK-301 Rev A:** wire a BSS138 4-channel shifter module and an AMS1117-3.3 module by hand, most easily on a small ElectroCookie board: see [the hole-by-hole drawing](docs/prototype/README.md#supply-box-air-sensor-board-bme280-for-a-rk-301-rev-a). Tap the bus at the INA226 socket's pins (solder to them on the underside). The connections:
 
 | From | To |
 |---|---|
-| INA226 socket SDA | shifter HV3 |
-| INA226 socket SCL | shifter HV4 |
+| INA226 socket SDA | shifter HV1 |
+| INA226 socket SCL | shifter HV2 |
 | INA226 socket VCC (+5 V) | shifter HV, AMS1117 VIN |
 | INA226 socket GND | shifter GND (either), AMS1117 GND, BME280 GND and SDO |
 | AMS1117 OUT (+3.3 V) | shifter LV, BME280 VCC and CSB |
-| shifter LV3 | BME280 SDA |
-| shifter LV4 | BME280 SCL |
+| shifter LV1 | BME280 SDA |
+| shifter LV2 | BME280 SCL |
 
-  Leave the shifter's channels 1 and 2 unconnected. Power the sensor from the AMS1117 module, as the tower box does, not from the Nano's 3V3 pin.
+  Leave the shifter's channels 3 and 4 unconnected. (Any two channels work; the drawing and the tower's sensor board use 1 and 2, the Rev B board 3 and 4.) Power the sensor from the AMS1117 module, as the tower box does, not from the Nano's 3V3 pin.
 
 **Mounting:** put the BME280 away from the buck converter, the Nano and the shunt, which all run warm, so it reads the box air.
 

@@ -634,6 +634,121 @@ def tower_sensor_board():
     return d, len(nc.holes)
 
 
+PSU_SENSOR_STRIPS = dict(SENSOR_STRIPS) | {
+    (9, "L"): "5V", (10, "L"): "3V3", (11, "L"): "GND", (9, "R"): "5V",
+}
+
+
+def psu_sensor_board():
+    d = Drawing("Supply box air sensor board (BME280) for a RK-301 Rev A",
+                "BSS138 4-channel shifter (channel 1 = SDA, channel 2 = SCL) and an AMS1117-3.3 module "
+                "for the sensor's supply. BME280 on a 4-wire lead; four wires to the Rev A board.",
+                width=1700)
+    d.board()
+    nc = Netcheck()
+
+    def net(h):
+        return PSU_SENSOR_STRIPS[(int(h[1:]), "L" if h[0] in "ABCDE" else "R")]
+
+    # shifter in two 1x6 sockets, exactly as on the tower sensor board
+    for i, (lv, hv) in enumerate(SHIFTER):
+        r = i + 2
+        nc.use(f"D{r}", net(f"D{r}"), f"BSS138 {lv}")
+        nc.use(f"F{r}", net(f"F{r}"), f"BSS138 {hv}")
+    x0, y0 = d.xy("D2")
+    x1, y1 = d.xy("F7")
+    d.el.append(f'<rect x="{x0 - 14}" y="{y0 - 14}" width="{x1 - x0 + 28}" height="{y1 - y0 + 28}" rx="4" '
+                'fill="#0b5d3b" opacity="0.8" stroke="#fff" stroke-dasharray="5,4"/>')
+    for i, (lv, hv) in enumerate(SHIFTER):
+        r = i + 2
+        d.pin(f"D{r}", "", "#0d3")
+        d.pin(f"F{r}", "", "#0d3")
+        x, y = d.xy(f"E{r}")
+        d.el.append(f'<text x="{x}" y="{y + 4}" class="tiny" fill="#fff" text-anchor="middle">{lv}|{hv}</text>')
+    d.el.append(f'<text x="{(x0 + x1) / 2}" y="{y1 + 30}" class="tiny" fill="#fff" text-anchor="middle">'
+                'BSS138 4ch (ch 3, 4 unused)</text>')
+
+    # BME280 lead on the 3.3 V side: C2-C5 = SDA, SCL, 3V3, GND
+    for i, n in enumerate(("SDA", "SCL", "3V3", "GND")):
+        h = f"C{i + 2}"
+        nc.use(h, net(h), f"BME280 {n}")
+        d.pin(h, "", "#00838f")
+
+    # AMS1117-3.3 module standing in a 1x3 socket: VIN C9, OUT C10, GND C11
+    for h, n in (("C9", "VIN"), ("C10", "OUT"), ("C11", "GND")):
+        nc.use(h, net(h), f"AMS1117 {n}")
+    d.module(["C9", "C10", "C11"], "AMS1117-3.3", color="#5b3a8c")
+    for h, n in (("C9", "VIN"), ("C10", "OUT"), ("C11", "GND")):
+        x, y = d.xy(h)
+        d.el.append(f'<text x="{x + 16}" y="{y + 4}" class="tiny" fill="#fff">{n}</text>')
+
+    # jumpers: 5 V down the right half and across to VIN, OUT up to the 3.3 V row, GND up
+    for a, b, what, color in (("I4", "I9", "5V", COL["5v"]), ("F9", "E9", "5V", COL["5v"]),
+                              ("A10", "A4", "3V3", "#ef6c00"), ("B11", "B5", "GND", COL["gnd"])):
+        nc.use(a, net(a), f"jumper {what}")
+        nc.use(b, net(b), f"jumper {what}")
+        assert net(a) == net(b) == what, (a, b, what)
+        d.jumper(a, b, color)
+
+    for r, n in ((2, "SDA (3.3 V)"), (3, "SCL (3.3 V)"), (4, "+3.3 V"), (5, "GND"),
+                 (9, "+5 V (VIN)"), (10, "+3.3 V (OUT)"), (11, "GND")):
+        x, y = d.xy(f"A{r}")
+        d.el.append(f'<text x="{x - 48}" y="{y + 5}" class="sm" fill="#222" text-anchor="end">row {r}: {n}</text>')
+    xb, yb = d.xy("A17")
+    for i, (txt, color) in enumerate((("teal, C2-C5: BME280 lead, top to bottom SDA, SCL, 3V3, GND", "#00838f"),
+                                      ("jumpers: I4-I9 and F9-E9 (+5 V), A10-A4 (+3.3 V), B11-B5 (GND)", "#222"))):
+        d.el.append(f'<text x="{xb - 40}" y="{yb + 80 + i * 20}" class="sm" fill="{color}">{txt}</text>')
+    d.min_h = yb + 130
+
+    # four wires to the Rev A board, right edge: the INA226 socket's last four pins
+    for h, lab, c in (("J2", "Rev A: INA226 socket SDA", COL["nano"]),
+                      ("J3", "Rev A: INA226 socket SCL", COL["nano"]),
+                      ("J4", "Rev A: INA226 socket VCC (+5 V)", COL["5v"]),
+                      ("J5", "Rev A: INA226 socket GND", COL["gnd"])):
+        nc.use(h, net(h), lab)
+        d.wire(h, lab, c, "r")
+
+    d.note(["Shifter: the same BSS138 4-channel module and placement as",
+            "  the tower sensor board: LV1 D2, LV2 D3, LV D4, GND D5,",
+            "  LV3 D6, LV4 D7; HV1 F2 ... HV4 F7 (go by the module's",
+            "  labels). Channel 1 carries SDA, channel 2 SCL. Rows 6-7:",
+            "  unused channels 3 and 4, nothing else in those rows.",
+            "  Its own 10k pull-ups serve both sides of the bus.",
+            "",
+            "Regulator: an AMS1117-3.3 module standing in a 1x3 socket,",
+            "  VIN C9, OUT C10, GND C11. Check the order printed on your",
+            "  module: if it differs, keep each pin on its row's job",
+            "  (row 9 +5 V, row 10 +3.3 V, row 11 GND) by turning the",
+            "  module, not by moving the jumpers.",
+            "",
+            "Jumpers (insulated wire):",
+            "  I4-I9 and F9-E9 carry +5 V from the shifter's HV row to",
+            "    the regulator's VIN row.",
+            "  A10-A4: regulator OUT to the +3.3 V row (shifter LV, BME280).",
+            "  B11-B5: regulator GND to the GND row.",
+            "  Column E rows 2-7 sit under the shifter: leave them empty.",
+            "",
+            "Four wires to the Rev A board (J2-J5), all from the INA226",
+            "  module's socket, U2: its last four pins, SDA, SCL, GND,",
+            "  VCC, side by side. Solder to them on the underside; the",
+            "  INA226 and the Nano stay socketed. The bus is the one the",
+            "  INA226 already uses (Nano A4/A5).",
+            "",
+            "Check with a meter before plugging in the BME280:",
+            "  row 9 = 5 V, rows 4 and 10 left = 3.3 V, row 4 right = 5 V,",
+            "  rows 2 and 3 idle at 3.3 V on the left and 5 V on the right.",
+            "",
+            "BME280 straps (most breakouts set these already):",
+            "  CSB to 3.3 V (I2C mode), SDO to GND (0x76) or 3.3 V (0x77).",
+            "  The firmware finds either address.",
+            "",
+            "Firmware: remtlm 0.8.0 or later on the supply box AND the",
+            "  base. The supply box prints I:BME280 ok within 5 s of the",
+            "  sensor appearing; no reflash needed."],
+           x=d.x0 + 11 * U + 420, y=d.y0 - 20)
+    return d, len(nc.holes)
+
+
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     for name, fn in (("proto-e220-board", e220_board), ("proto-shack-interface", shack_board),
@@ -646,3 +761,6 @@ if __name__ == "__main__":
     d, used = tower_sensor_board()
     open(f"{out}/proto-tower-sensors.svg", "w").write(d.svg())
     print(f"proto-tower-sensors ({used} holes)")
+    d, used = psu_sensor_board()
+    open(f"{out}/proto-psu-sensors.svg", "w").write(d.svg())
+    print(f"proto-psu-sensors ({used} holes)")

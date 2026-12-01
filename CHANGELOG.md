@@ -19,6 +19,12 @@ firmware and the remtlm telemetry firmware each carry their own version.
 - `hardware/REVISIONS.md`: the three Rev A boards built and bench-tested together with
   0.7.1, with what was learned (INA226 at 0x44 on RK-301; `PTT_SENSE=0` on RK-302 Rev A).
 
+## 2026-11-30 (supply box air sensor prototype)
+
+- `docs/prototype/proto-psu-sensors.svg/.png`: an ElectroCookie layout for adding the
+  BME280 to a RK-301 Rev A supply box (BSS138 shifter, AMS1117-3.3, four wires to the
+  INA226 socket's SDA, SCL, VCC and GND pins), with build steps and parts.
+
 ## 2026-11-30 (remtlm 0.8.0, host 0.12.0, RK-301 Rev B)
 
 ### remtlm firmware
