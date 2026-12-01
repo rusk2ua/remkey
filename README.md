@@ -852,6 +852,7 @@ Both are 3.3 V parts and the Nano is a 5 V part, so they go through a level shif
 - Put the ADXL355 breakout on its own small, stiff plate, bolted to the dish frame. A large PCB flexes as it heats and cools, and the sensor reads that flex as tilt.
 - The plate can sit at any roll about the boresight; only the axis along the boresight matters. Set it as `elev_axis` (`"x"`, `"y"` or `"z"`, with a `-` if it points backwards).
 - Shade the box from direct sun if you can: the smaller the temperature swing, the less there is to correct.
+- The BME280 hangs on its own lead inside the box, off the walls and away from the warm parts: see [Mounting the BME280](docs/prototype/README.md#mounting-the-bme280).
 
 **Calibration**, done once with a digital inclinometer:
 
@@ -889,7 +890,7 @@ The supply box's I2C runs at 5 V (the INA226 module is on it) and the BME280 boa
 
   Leave the shifter's channels 3 and 4 unconnected. (Any two channels work; the drawing and the tower's sensor board use 1 and 2, the Rev B board 3 and 4.) Power the sensor from the AMS1117 module, as the tower box does, not from the Nano's 3V3 pin.
 
-**Mounting:** put the BME280 away from the buck converter, the Nano and the shunt, which all run warm, so it reads the box air.
+**Mounting:** the BME280 hangs on a 10–15 cm lead, stood off the box wall (the aluminum follows the outside temperature), away from the buck converter, the shunt, the Nano, the regulator and the E220, with its vent hole uncovered, and low in the box, where condensation starts. Details: [Mounting the BME280](docs/prototype/README.md#mounting-the-bme280).
 
 **What you get:**
 - The dashboard's **Box environment** card shows both boxes side by side, with everything the sensor gives (see "Web dashboard").

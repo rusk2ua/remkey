@@ -73,7 +73,7 @@ This board adds the ADXL355 (dish elevation) and the BME280 (temperature, humidi
 **The sensors:**
 
 - **ADXL355 plate:** the breakout on its own small, stiff plate, bolted to the dish structure, with the 4-wire lead to B2–B5. Wired for I2C: CS/SCL to SCL, MOSI/SDA to SDA, SCLK/VSSIO to GND, MISO/ASEL to GND (address 0x1D; to 3.3 V for 0x53), VSUPPLY and VDDIO to 3.3 V. Check those straps against your breakout's documentation.
-- **BME280:** anywhere in the box away from the buck and the Nano, on its lead to C2–C5. CSB to 3.3 V (I2C mode) and SDO to GND (0x76) or 3.3 V (0x77); most breakouts strap these already.
+- **BME280:** on its lead to C2–C5, placed as in [Mounting the BME280](#mounting-the-bme280) below. CSB to 3.3 V (I2C mode) and SDO to GND (0x76) or 3.3 V (0x77); most breakouts strap these already.
 - The firmware finds either address of each sensor by itself, and it tells a real BME280 from a BMP280 (no humidity).
 
 ### Supply box air sensor board (BME280, for a RK-301 Rev A)
@@ -89,7 +89,22 @@ This board adds a BME280 (temperature, humidity and pressure inside the box) to 
 5. **Four wires to the Rev A board,** all from the INA226 module's socket (U2), whose last four pins are SDA, SCL, GND and VCC side by side: J2 → SDA, J3 → SCL, J4 → VCC (+5 V), J5 → GND. Solder them to those pins on the underside; the INA226 and the Nano stay in their sockets.
 6. **Before the BME280 goes in:** with the supply box powered, row 9 reads 5 V, row 4 and row 10 on the left read 3.3 V, and row 4 on the right reads 5 V. Rows 2 and 3 idle at 3.3 V on the left and 5 V on the right.
 
-Mount the board on foam tape on the lid or a wall, away from the buck converter, and put the BME280 at the end of its lead in the coolest spot, away from the buck, the shunt and the Nano. Firmware: remtlm 0.8.0 or later on the supply box **and** the base. The supply box prints `I:BME280 ok` within 5 seconds of finding the sensor; no reflash needed.
+Mount the board on foam tape on the lid or a wall, away from the buck converter. The BME280 goes at the end of its lead: see [Mounting the BME280](#mounting-the-bme280). Firmware: remtlm 0.8.0 or later on the supply box **and** the base. The supply box prints `I:BME280 ok` within 5 seconds of finding the sensor; no reflash needed.
+
+### Mounting the BME280
+
+In both boxes the BME280 is not on the sensor board: it sits at the end of its own 4-wire lead, plugged into C2–C5, wherever in the box it reads the air best.
+
+**Why a lead, not plugged straight in.** Most 4-pin BME280 breakouts run VCC, GND, SCL, SDA, which doesn't match C2–C5 (SDA, SCL, 3V3, GND) either way round. And the lead keeps the sensor away from the parts that run warm, which matters more.
+
+**The lead.** 10–15 cm of 4-conductor wire. A 1x4 female header on the board end, so it unplugs; solder the sensor end straight to the breakout's pins: VCC to 3V3, GND to GND, SDA to SDA, SCL to SCL.
+
+**Where it goes:**
+
+- **Away from the heat sources:** the buck converter, the shunt, the Nano, the AMS1117 regulator, and the E220, which warms when it transmits. Any of them can read a degree or more high and pull the humidity reading down.
+- **Off the metal.** The Hammond 1590B's aluminum walls follow the outside temperature, so a sensor touching a wall reads the wall, not the air. Stand the breakout off the wall: a nylon standoff, or a thick foam tape pad on the back of the board.
+- **Chip facing into the box, its tiny vent hole uncovered:** no tape or conformal coating over it.
+- **Low in the box, if anywhere.** Condensation shows up first where the air is coolest, so near the bottom gives the earlier warning.
 
 ## Nano screw terminals
 
