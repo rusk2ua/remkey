@@ -106,6 +106,32 @@ In both boxes the BME280 is not on the sensor board: it sits at the end of its o
 - **Chip facing into the box, its tiny vent hole uncovered:** no tape or conformal coating over it.
 - **Low in the box, if anywhere.** Condensation shows up first where the air is coolest, so near the bottom gives the earlier warning.
 
+## remkey client (travel keyer) board
+
+![remkey client board: sidetone jack and speed knob](proto-client-board.png)
+
+Not part of remtlm, but built the same way: the client Nano (the travel keyer, README "Client Nano") soldered straight into one ElectroCookie mini, USB at row 1, its pins in columns D (A0 side) and H (D2 side), rows 2–16. Each pin owns its row's half-strip, so anything wired to that pin goes in a free hole of the same row: A, B or C on the left, I or J on the right. Row 1 and row 17 aren't on any Nano pin.
+
+**Orientation:** with USB at the top (looking at the top of the board), D12 is in H2, A0 in D5, and the Nano's two GND pins in H13 and D15. The column letters printed on the underside run the other way, so go by the top.
+
+Already built: paddle jack (tip D2, ring D3, sleeve GND), PTT switch (D4 to GND), PTT LED (D12 through 1k). Rows 1 and 17 on the right are left to them. Added here:
+
+**Sidetone to a 3.5 mm stereo jack** (headphones or a small amplifier):
+
+1. An insulated wire on the **underside** from I5 (D9) across under the Nano to C11.
+2. 220 Ω standing, B11 to B12.
+3. 100 µF electrolytic lying flat along column C: + in C12, − in C17 (leads bent to 0.5 in).
+4. 10k standing, B17 to B15 (the GND row).
+5. Jack tip and ring tied together, wire to A17. Sleeve to A15.
+
+If it's too loud in your headphones, change the 220 Ω to 1k.
+
+**Why rows 11 and 12 on the left:** they belong to A6 and A7, which are analog inputs only (no output driver, no pull-up) and which the client firmware never reads, so their row strips serve as spare tie points: D9 on row 11, the 220 Ω/capacitor junction on row 12. Both stay between 0 and 5 V. The capacitor's other side swings below ground, so it's on row 17, which no Nano pin touches.
+
+**Speed knob,** a 10k linear pot on the panel: wiper (middle lug) to A5 (A0), one end lug to A13 (+5 V), the other end lug to the jack's sleeve lug with a short wire between the two panel parts. If the knob runs backward, swap the two end wires. Then set `USE_SPEED_POT 1` in `firmware/remkey/config.h` and reflash the client Nano; the knob covers 10–35 WPM.
+
+**Before plugging into the Mac:** no continuity from C11 to GND or to 5V, and about 10k from A17 to A15.
+
 ## Nano screw terminals
 
 **Shack Nano** (BASE firmware; USB to the shack PC):

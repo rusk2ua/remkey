@@ -19,6 +19,13 @@ firmware and the remtlm telemetry firmware each carry their own version.
 - `hardware/REVISIONS.md`: the three Rev A boards built and bench-tested together with
   0.7.1, with what was learned (INA226 at 0x44 on RK-301; `PTT_SENSE=0` on RK-302 Rev A).
 
+## 2026-12-02 (client prototype board)
+
+- `docs/prototype/proto-client-board.svg/.png`: the remkey client Nano on an ElectroCookie
+  mini (pins in D and H, rows 2–16), finishing it with the 3.5 mm sidetone jack (D9, 220 Ω,
+  100 µF, 10k; the unused A6/A7 rows as tie points) and the 10k speed pot (A0), with build
+  steps. Hole and strip use checked by the generator.
+
 ## 2026-12-01 (host 0.12.1)
 
 ### Dashboard

@@ -749,6 +749,132 @@ def psu_sensor_board():
     return d, len(nc.holes)
 
 
+# Client Nano soldered straight into the board: USB at row 1, pins in D (analog side)
+# and H (digital side), rows 2-16. Each Nano pin owns its row's half-strip.
+NANO_ANALOG = ["D13", "3V3", "REF", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "5V", "RST", "GND", "VIN"]
+NANO_DIGITAL = ["D12", "D11", "D10", "D9", "D8", "D7", "D6", "D5", "D4", "D3", "D2", "GND", "RST", "RX0", "TX1"]
+CLIENT_STRIPS = ({(r + 2, "L"): n for r, n in enumerate(NANO_ANALOG)}
+                 | {(r + 2, "R"): n for r, n in enumerate(NANO_DIGITAL)}
+                 | {(1, "L"): "free", (1, "R"): "built", (17, "L"): "TONE", (17, "R"): "built"})
+# A6 and A7 are analog inputs only (no output driver, no pull-up) and the client
+# firmware never reads them, so their row strips double as tie points: A6 carries D9
+# across to the left half, A7 is the junction of the 220 ohm and the capacitor. Both stay
+# between 0 and 5 V; the capacitor's other side, which swings below ground, is on row 17,
+# which no Nano pin touches.
+assert CLIENT_STRIPS[(11, "L")] == "A6" and CLIENT_STRIPS[(12, "L")] == "A7"
+CLIENT_STRIPS[(11, "L")] = "D9"           # A6 row, tied to D9
+CLIENT_STRIPS[(12, "L")] = "TONE_DC"      # A7 row
+
+
+def client_board():
+    d = Drawing("remkey client (travel keyer): sidetone jack and speed knob",
+                "Nano soldered in (USB at row 1, pins in D and H, rows 2-16). Already built: paddle jack, PTT switch, "
+                "PTT LED. Added here: 3.5 mm sidetone jack (D9) and the 10k speed pot (A0).", width=1700)
+    d.board()
+    nc = Netcheck()
+
+    def net(h):
+        return CLIENT_STRIPS[(int(h[1:]), "L" if h[0] in "ABCDE" else "R")]
+
+    def two(a, b, what):
+        nc.use(a, net(a), what)
+        nc.use(b, net(b), what)
+
+    # the Nano, covering D2-H16 (E, F and G are under it)
+    for r in range(2, 17):
+        for c in "DEFGH":
+            nc.use(f"{c}{r}", net(f"{c}{r}"), "Nano")
+    x0, y0 = d.xy("D2")
+    x1, y1 = d.xy("H16")
+    d.el.append(f'<rect x="{x0 - 16}" y="{y0 - 30}" width="{x1 - x0 + 32}" height="{y1 - y0 + 46}" rx="5" '
+                'fill="#1b4fa0" opacity="0.9" stroke="#fff"/>')
+    xm = (x0 + x1) / 2
+    d.el.append(f'<rect x="{xm - 22}" y="{y0 - 44}" width="44" height="26" rx="4" fill="#bbb" stroke="#fff"/>')
+    d.el.append(f'<text x="{xm}" y="{y0 - 26}" class="tiny" fill="#222" text-anchor="middle">USB</text>')
+    for r in range(2, 17):
+        for c, names, dx, anchor in (("D", NANO_ANALOG, 12, "start"), ("H", NANO_DIGITAL, -12, "end")):
+            h = f"{c}{r}"
+            d.pin(h, "", "#9ab")
+            x, y = d.xy(h)
+            d.el.append(f'<text x="{x + dx}" y="{y + 4}" class="tiny" fill="#fff" text-anchor="{anchor}">{names[r - 2]}</text>')
+    d.el.append(f'<text x="{xm}" y="{(y0 + y1) / 2}" class="sm" fill="#fff" text-anchor="middle">NANO</text>')
+
+    # D9 across to the left half: insulated wire on the underside, I5 (D9) to C11 (A6 row)
+    two("I5", "C11", "D9 to the A6 row (underside)")
+    (xa, ya), (xb, yb) = d.xy("I5"), d.xy("C11")
+    d.el.append(f'<line x1="{xa}" y1="{ya}" x2="{xb}" y2="{yb}" stroke="#00897b" stroke-width="4" stroke-dasharray="8,5"/>')
+    for x, y in ((xa, ya), (xb, yb)):
+        d.el.append(f'<circle cx="{x}" cy="{y}" r="5" fill="#00897b"/>')
+
+    # D9 -> 220R -> 100uF -> jack tip+ring; 10k from the jack side to GND
+    two("B11", "B12", "220R")
+    d.resistor("B11", "B12", "", standing=True)
+    two("C12", "C17", "100uF")
+    d.cap("C12", "C17", "", polar=True)
+    two("B17", "B15", "10k")
+    d.resistor("B17", "B15", "", standing=True)
+    nc.use("A17", net("A17"), "jack tip + ring")
+    d.wire("A17", "3.5 mm jack TIP + RING (tie together)", "#00897b", "l")
+    nc.use("A15", net("A15"), "jack sleeve")
+    d.wire("A15", "3.5 mm jack SLEEVE (GND)", COL["gnd"], "l")
+    for h, txt in (("B11", "220"), ("B15", "10k")):
+        x, y = d.xy(h)
+        d.el.append(f'<text x="{x - 14}" y="{y + U / 2 + 4}" class="tiny" fill="#fff" text-anchor="end">{txt}</text>')
+    x, y = d.xy("A16")
+    d.el.append(f'<text x="{d.x0 - 60}" y="{y + 5}" class="sm" fill="#1f3f8a" text-anchor="end">'
+                '100 uF: + in C12, - in C17</text>')
+
+    # speed pot (panel): wiper to A0, top to 5V, bottom to the jack's sleeve lug
+    nc.use("A5", net("A5"), "pot wiper")
+    d.wire("A5", "10k pot WIPER (middle lug)", COL["nano"], "l")
+    nc.use("A13", net("A13"), "pot top")
+    d.wire("A13", "10k pot end lug (+5 V)", COL["5v"], "l")
+    assert net("A13") == "5V" and net("A15") == "GND" and net("B15") == "GND" and net("A5") == "A0"
+
+    # what's already there (for reference)
+    for h, lab in (("J2", "built: PTT LED (D12, with its 1k)"), ("J10", "built: PTT switch (D4)"),
+                   ("J11", "built: paddle RING = dah (D3)"), ("J12", "built: paddle TIP = dit (D2)"),
+                   ("J13", "built: paddle SLEEVE, switch (GND)")):
+        d.wire(h, lab, "#888", "r")
+
+    d.note(["Orientation: USB at row 1; D12 in H2, A0 in D5, the",
+            "  Nano's two GND pins in H13 and D15.",
+            "",
+            "Already built (gray, right): paddle jack, PTT switch and",
+            "  PTT LED. Their holes are shown for reference only.",
+            "  Rows 1 and 17 on the right are left to them.",
+            "",
+            "Sidetone, 3.5 mm stereo jack (headphones or a small amp):",
+            "  1. Insulated wire on the UNDERSIDE from I5 (D9) to C11",
+            "     (teal dashed), across under the Nano.",
+            "  2. 220 ohm standing, B11 to B12.",
+            "  3. 100 uF electrolytic lying flat along column C:",
+            "     + in C12, - in C17 (leads bent to 0.5 in).",
+            "  4. 10k standing, B17 to B15 (the GND row).",
+            "  5. Jack TIP and RING tied together, wire to A17;",
+            "     SLEEVE wire to A15.",
+            "  Too loud in your headphones? Change 220 ohm to 1k.",
+            "",
+            "Why rows 11 and 12 on the left: they belong to A6 and A7,",
+            "  which are analog inputs only and unused by the client,",
+            "  so they serve as spare tie points (D9 on row 11, the",
+            "  220/capacitor junction on row 12). The capacitor's other",
+            "  side swings below ground, so it's on row 17, which no",
+            "  Nano pin touches.",
+            "",
+            "Speed knob, 10k linear pot on the panel:",
+            "  middle lug (wiper) to A5 (A0), one end lug to A13 (+5 V),",
+            "  the other end lug to the jack's SLEEVE lug (GND) with a",
+            "  short wire between the two panel parts. If the knob runs",
+            "  backward, swap its two end wires. Then set",
+            "  USE_SPEED_POT 1 in firmware/remkey/config.h and",
+            "  reflash the client Nano. Range: 10-35 WPM.",
+            "",
+            "Check before plugging into the Mac: no continuity from",
+            "  C11 to GND or to 5V; about 10k from A17 to A15."],
+           x=d.x0 + 11 * U + 420, y=d.y0 - 20)
+    return d, len(nc.holes)
+
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     for name, fn in (("proto-e220-board", e220_board), ("proto-shack-interface", shack_board),
@@ -764,3 +890,6 @@ if __name__ == "__main__":
     d, used = psu_sensor_board()
     open(f"{out}/proto-psu-sensors.svg", "w").write(d.svg())
     print(f"proto-psu-sensors ({used} holes)")
+    d, used = client_board()
+    open(f"{out}/proto-client-board.svg", "w").write(d.svg())
+    print(f"proto-client-board ({used} holes)")

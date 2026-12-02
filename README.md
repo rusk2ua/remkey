@@ -131,7 +131,7 @@ Circuit boards for all three nodes (KiCad, with JLCPCB-ready Gerbers) are in [`h
 | D13 | On-board LED (no wiring) | Flashes with every element you send |
 | USB | Mac | Power and serial |
 
-Swap paddles in `config.h` (`SWAP_PADDLES`) instead of rewiring.
+Swap paddles in `config.h` (`SWAP_PADDLES`) instead of rewiring. For building it on an ElectroCookie board, see [the client board layout](docs/prototype/README.md#remkey-client-travel-keyer-board).
 
 **LEDs (both roles):** the on-board LED (D13) flashes with the CW being sent: paddle elements on the client, re-keyed text on the station. `LED_ACTIVE_LOW` in `config.h` sets its polarity. It's 1 by default, for clones whose LED lights on LOW; set it to 0 for a genuine Nano. PTT state goes to an optional external LED on D12 (D12 ── 1 kΩ ── LED ── GND).
 
