@@ -15,9 +15,12 @@ each board's silkscreen and uses them in the fab-file names
   and add a section below.
 - Firmware and host versions are separate; a board revision lists the firmware it was
   tested with once it has been built.
-- Every board with a microcontroller brings its I2C bus out to spare pads or a header
-  (SDA, SCL, power, GND) in an easy-to-reach spot, even when nothing uses the bus yet, so a
-  later sensor or module doesn't need a board spin.
+- Every board with a microcontroller that has (or supports) I2C brings the bus out to a
+  spare 1x4 header on 0.1 in pitch, in an easy-to-reach spot, even when nothing uses the
+  bus yet, so a later sensor or module doesn't need a board spin. The standard pinout is
+  SDA, SCL, VCC, GND from the square pad (as on RK-302's J3), with pull-up resistor
+  footprints on SDA and SCL, left unfitted (DNP) when something else on the bus already
+  pulls it up.
 
 ## Queued for the next revision
 
@@ -25,9 +28,12 @@ Not yet in the layouts; do these when each board is next opened.
 
 - **RK-301 (supply box), Rev B (still open):** a spare 1x4 I2C header on the Nano's 5 V
   bus (SDA, SCL, +5V, GND: A4/A5, shared with the INA226), in addition to J2 "AIR" on the
-  3.3 V side.
+  3.3 V side. Pull-up footprints to +5V on SDA and SCL, DNP: the INA226 module already
+  pulls the bus up.
 - **RK-303 (shack base), Rev B:** a spare 1x4 I2C header (SDA, SCL, +5V, GND from the
-  Nano's A4/A5). Rev A has no I2C pickup.
+  Nano's A4/A5), with 4.7k pull-up footprints to +5V on SDA and SCL. Nothing else on this
+  board pulls the bus up, so fit them when a device without its own pull-ups goes on.
+  Rev A has no I2C pickup.
 
 | Part number | Board | Current rev | Ordered | Tag |
 |---|---|---|---|---|
