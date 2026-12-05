@@ -169,3 +169,10 @@ def test_tonegen_stuck_key_goes_quiet(monkeypatch):
     t[0] += sidetone.STUCK_S + 0.1
     g.render(48000)
     assert not g.render(480).any()
+
+
+def test_mac_tone_is_the_default_and_dry_run_is_quiet():
+    assert ClientConfig(secret=SECRET).mac_sidetone is True
+    app, link, out, tones = make()
+    app.on_keyer_line("V:remkey fake")               # what --dry-run's fake keyer says
+    assert not tones and "needs travel keyer firmware" not in out.text

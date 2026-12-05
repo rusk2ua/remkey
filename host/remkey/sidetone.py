@@ -2,14 +2,15 @@
 
 The travel Nano reports every key-down and key-up over USB ("Y:1" / "Y:0", after
 the client sends "Z:1"), and this module turns those into a tone with soft edges.
-No hardware is needed: it is the backup for when the Nano's headphone jack isn't
-wired, or you only have the laptop and earbuds with you.
+No hardware is needed, and the tone plays in the same headphones as the receive
+audio. It's the client's default (mac_sidetone = true).
 
 Needs the optional audio packages:  pip install -e '.[sidetone]'
 
 Latency: USB from the Nano adds 1-16 ms and the Mac's audio output adds a few ms
 more on the built-in jack or speakers. Bluetooth earbuds (AirPods) add roughly
-150-250 ms, which is too late to send against at normal speeds: use wired earbuds.
+150-250 ms; that has proved fine for sending at 18 WPM, and wired earbuds are the
+option if it ever bothers you.
 """
 
 from __future__ import annotations

@@ -88,7 +88,7 @@ class ClientConfig:
     reconnect_s: float = 3.0
     heartbeat_s: float = 1.0
     ptt_switch: str = "momentary"     # "momentary" button (press toggles) or "latching" switch
-    mac_sidetone: bool = False        # play the sidetone on the Mac instead of the Nano (Ctrl-A toggles)
+    mac_sidetone: bool = True         # play the sidetone on the Mac instead of the Nano (Ctrl-A toggles)
     mac_sidetone_volume: float = 0.3  # 0..1 of full scale, before the Mac's own volume
     mac_sidetone_device: str = ""     # audio output name (part of it is enough); "" = system default
 

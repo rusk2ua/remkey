@@ -3,6 +3,15 @@
 Versions are per component: the Python host package (`host/`), the remkey keyer
 firmware and the remtlm telemetry firmware each carry their own version.
 
+## 2026-12-05 (host 0.13.2)
+
+### Host 0.13.2
+- The Mac sidetone is now the default (`mac_sidetone = true`): it plays in the same
+  headphones as the AnyDesk receive audio, and AirPods have proved fine for sending at
+  18 WPM. Set `mac_sidetone = false` to use the travel Nano's tone; Ctrl-A still toggles.
+- With no keyer version known (`--dry-run`) the client leaves the sidetone alone and says
+  nothing, instead of warning about old firmware.
+
 ## 2026-12-05 (host 0.13.1)
 
 ### Host 0.13.1

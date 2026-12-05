@@ -320,15 +320,15 @@ This requires an AnyDesk plan that includes TCP tunneling.
 | **Ctrl-Q / Ctrl-C** | Quit. With PTT on, it first lets the station finish sending and release PTT (up to 15 s). Press again to quit at once. |
 | Typing | Sent as CW. Enter sends a space. `<SK>`, `<AR>`, `<BT>`, `<KN>` send prosigns. |
 
-### Mac sidetone (no hardware needed)
+### Mac sidetone (the default)
 
-If the travel keyer's sidetone jack isn't wired, or you only have the laptop and earbuds with you, the Mac can make the sidetone. The travel Nano (firmware 0.5.0 or later) reports every key-down and key-up over USB, and the client plays a soft-edged tone at `sidetone_hz` on the Mac's audio output. The Nano's own tone is muted while the Mac's is on, so you never hear two.
+The Mac makes the sidetone, so it plays in the same headphones as the receive audio from AnyDesk and the travel keyer needs no audio wiring. The travel Nano (firmware 0.5.0 or later) reports every key-down and key-up over USB, and the client plays a soft-edged tone at `sidetone_hz` on the Mac's audio output. The Nano's own tone is muted while the Mac's is on, so you never hear two.
 
 1. Install the audio packages once: `.venv/bin/pip install -e '.[sidetone]'` (from `host/`).
-2. In `client.toml` set `mac_sidetone = true`, or press **Ctrl-A** while the client runs. `mac_sidetone_volume` (0 to 1, default 0.3) sets the level before the Mac's own volume; `mac_sidetone_device` picks an output by name (part of it is enough) instead of the system default.
+2. That's all: `mac_sidetone` is `true` unless you set it to `false` in `client.toml` (then the travel Nano's own tone is used). **Ctrl-A** switches between the two while the client runs. Without the audio packages, or with keyer firmware older than 0.5.0, the client says so and uses the Nano's tone. `mac_sidetone_volume` (0 to 1, default 0.3) sets the level before the Mac's own volume; `mac_sidetone_device` picks an output by name (part of it is enough) instead of the system default.
 3. The client prints the output it opened and its audio latency, e.g. `sidetone from the Mac (600 Hz, External Headphones, audio latency 8 ms)`.
 
-**Use wired earbuds.** The Mac's headphone jack (or a USB-C adapter) adds about 10–20 ms in all, which you won't notice. Bluetooth earbuds such as AirPods add roughly 150–250 ms: at 18 WPM that's two to four dits late, which is very hard to send against. The client warns you when the output is Bluetooth. The receive audio over AnyDesk is a separate stream and is fine on Bluetooth.
+**Headphones.** AirPods (or any Bluetooth earbuds) put the tone roughly 150–250 ms behind the paddle. In practice that has been fine for sending at 18 WPM (QSOs with K2DH and VE2ZAZ from a hotel, both on AirPods for receive audio and sidetone). If it ever throws you off at higher speeds, wired earbuds in the Mac's headphone jack cut it to about 10–20 ms.
 
 ### A typical 10 GHz QSO
 

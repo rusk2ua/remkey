@@ -280,8 +280,7 @@ class ClientApp:
         extra += f", audio latency {lat:.0f} ms" if isinstance(lat, (int, float)) else ""
         self.console.event(f"sidetone from the Mac ({self.cfg.sidetone_hz} Hz{extra})")
         if "airpods" in name.lower() or "bluetooth" in name.lower():
-            self.console.event("   Bluetooth adds about 150-250 ms more; wired earbuds are much better"
-                               " for sending")
+            self.console.event("   (Bluetooth: the tone runs about 150-250 ms behind the paddle)")
         return True
 
     def _fast_keyer_line(self, line: str) -> bool:
@@ -301,6 +300,8 @@ class ClientApp:
     def _apply_sidetone(self) -> None:
         """Tell the travel keyer where the sidetone comes from (after its V: reply)."""
         fw_ok = self.keyer_fw is not None and self.keyer_fw >= MAC_TONE_FW
+        if self.want_mac_tone and self.keyer_fw is None:
+            return                           # no version known (--dry-run): leave the Nano alone
         if self.want_mac_tone and not fw_ok:
             have = ".".join(map(str, self.keyer_fw)) if self.keyer_fw else "unknown"
             self.console.event(f"!! Mac sidetone needs travel keyer firmware 0.5.0 or later"
