@@ -74,6 +74,15 @@ def test_mac_tone_follows_key_events():
     assert tones[0].keys == [True, False, True, False]
 
 
+def test_fast_path_keys_tone_and_swallows_key_events():
+    app, link, out, tones = make()
+    app.on_keyer_line("V:remkey 0.5.0 client")
+    assert app._fast_keyer_line("Y:1") is True
+    assert app._fast_keyer_line("Y:0") is True
+    assert app._fast_keyer_line("K:E") is False
+    assert tones[0].keys == [True, False]
+
+
 def test_old_firmware_keeps_nano_tone():
     app, link, out, tones = make()
     app.on_keyer_line("V:remkey 0.4.1 client")

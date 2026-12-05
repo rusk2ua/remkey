@@ -3,6 +3,17 @@
 Versions are per component: the Python host package (`host/`), the remkey keyer
 firmware and the remtlm telemetry firmware each carry their own version.
 
+## 2026-12-05 (host 0.13.1)
+
+### Host 0.13.1
+- Fix: the serial reader asked pyserial for 64 bytes at a time, which waits until 64
+  bytes arrive or the 0.2 s timeout passes. Short lines came through in clumps up to
+  200 ms apart. That scrambled the Mac sidetone (a dit's key-down and key-up often
+  landed together) and also delayed every paddle character on its way to the station.
+  It now reads what's waiting, so each line is handled when its newline arrives.
+- Key events (`Y:1` / `Y:0`) go from the serial thread straight to the tone generator
+  instead of queueing on the event loop.
+
 ## 2026-12-05 (host 0.13.0, remkey 0.5.0)
 
 ### remkey firmware 0.5.0

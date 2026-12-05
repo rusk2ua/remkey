@@ -90,3 +90,52 @@ async def test_keep_boot_passes_the_startup_report():
         await asyncio.sleep(0.01)
     link.close()
     assert lines[:2] == ["V:remtlm 0.4.0 base", "C:ok ch=77 freq_khz=927125"] and not flushed
+
+
+class PyserialLikePort(FakePort):
+    """read(n) behaves like pyserial: it waits until n bytes are there or the timeout passes."""
+
+    def __init__(self, timeout):
+        super().__init__(None, "cu.usbserial")
+        self.buf = b""
+        self.timeout = timeout
+
+    @property
+    def in_waiting(self):
+        return len(self.buf)
+
+    def read(self, n):
+        import time
+
+        end = time.monotonic() + self.timeout
+        while len(self.buf) < n and time.monotonic() < end:
+            time.sleep(0.001)
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+
+async def test_short_lines_are_delivered_at_once_not_batched():
+    """Y:1 / Y:0 must arrive when sent: a 0.5 s read timeout must not hold them back."""
+    import time
+
+    port = PyserialLikePort(timeout=0.5)
+    fast, lines = [], []
+    link = SerialLink("cu.usbserial", loop=asyncio.get_running_loop(), opener=lambda *a, **k: port,
+                      boot_s=0)
+    link.set_handler(lines.append)
+    link.set_fast_handler(lambda ln: ln.startswith("Y:") and (fast.append((ln, time.monotonic())) or True))
+    await asyncio.sleep(0.05)
+    t0 = time.monotonic()
+    port.buf += b"Y:1\r\n"
+    await asyncio.sleep(0.06)
+    port.buf += b"Y:0\r\nK:E\r\n"
+    for _ in range(100):
+        if "K:E" in lines:
+            break
+        await asyncio.sleep(0.01)
+    link.close()
+    assert [ln for ln, _ in fast] == ["Y:1", "Y:0"]
+    assert lines == ["K:E"]                       # key events don't also go through the loop
+    assert fast[0][1] - t0 < 0.03
+    gap = fast[1][1] - fast[0][1]
+    assert 0.04 < gap < 0.09, gap                 # the element length survives

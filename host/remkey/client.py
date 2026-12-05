@@ -110,6 +110,8 @@ class ClientApp:
         self.keyer_fw: tuple[int, ...] | None = None
         self._nano_muted = False             # we sent Z:1 + M:0 to this Nano since it booted
         link.set_handler(self.on_keyer_line)
+        if hasattr(link, "set_fast_handler"):
+            link.set_fast_handler(self._fast_keyer_line)
 
     # ------------------------------------------------------------ outbound
     def _send(self, msg: dict) -> bool:
@@ -281,6 +283,15 @@ class ClientApp:
             self.console.event("   Bluetooth adds about 150-250 ms more; wired earbuds are much better"
                                " for sending")
         return True
+
+    def _fast_keyer_line(self, line: str) -> bool:
+        """Serial reader thread: key events go straight to the tone, skipping the event loop."""
+        if line == "Y:1" or line == "Y:0":
+            tone = self.mac_tone
+            if tone is not None:
+                tone.key(line == "Y:1")
+            return True
+        return False
 
     def _stop_mac_tone(self) -> None:
         if self.mac_tone is not None:

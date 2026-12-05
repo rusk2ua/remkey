@@ -51,6 +51,7 @@ class SerialLink:
         self._keep_boot = keep_boot
         self._loop = loop or asyncio.get_event_loop()
         self._handler: Callable[[str], None] | None = None
+        self._fast: Callable[[str], bool] | None = None
         self._pending: list[str] = []         # lines that arrived before set_handler
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -75,6 +76,12 @@ class SerialLink:
         pending, self._pending = self._pending, []
         for line in pending:
             handler(line)
+
+    def set_fast_handler(self, handler: Callable[[str], bool]) -> None:
+        """Called on the reader thread for every line, before the asyncio hop.
+        Return True if it handled the line (it is then not queued). For timing-critical
+        lines such as the keyer's Y:1 / Y:0 key events."""
+        self._fast = handler
 
     def _deliver(self, line: str) -> None:
         if self._handler is None:
@@ -120,7 +127,10 @@ class SerialLink:
         buf = b""
         while not self._stop.is_set():
             try:
-                chunk = self._ser.read(64)
+                # Read what's already waiting (at least one byte) so every line is handed
+                # on as soon as its newline arrives. read(64) would wait for 64 bytes or
+                # the 0.2 s timeout, batching short lines like Y:1 / Y:0 into 200 ms clumps.
+                chunk = self._ser.read(max(1, getattr(self._ser, "in_waiting", 0) or 0))
             except Exception as exc:  # noqa: BLE001
                 if self._stop.is_set():
                     return
@@ -133,7 +143,7 @@ class SerialLink:
             while b"\n" in buf:
                 raw, buf = buf.split(b"\n", 1)
                 line = raw.decode("ascii", errors="replace").rstrip("\r")
-                if line:
+                if line and not (self._fast is not None and self._fast(line)):
                     self._emit(line)
 
     def close(self) -> None:
