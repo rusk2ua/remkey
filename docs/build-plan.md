@@ -233,3 +233,16 @@ MKU's replies, with near-zero packet loss on the bench.
 - [ ] Tag v1.0
 
 **Done when:** two weeks of normal use with no surprises.
+
+## Ideas for later
+
+Not needed for v1.0; noted so they don't get lost.
+
+- [ ] **Mac sidetone (backup, no hardware):** the client Nano sends key-down and key-up
+      events over USB as you send, and the Mac client plays the sidetone through the Mac's
+      own audio output. For trips when the keyer's sidetone jack isn't wired. Expect about
+      10–20 ms of added delay through the Mac's headphone jack, fine at normal speeds;
+      Bluetooth earbuds (AirPods) add roughly 150–250 ms, which is hard to send against, so
+      use wired earbuds for this. Needs a client firmware update and a small addition to
+      the Mac client (an audio library, an on/off setting). Raised after the first remote
+      QSO (2026-12-05, K2DH), sent by watching the PTT LED with no sidetone.
