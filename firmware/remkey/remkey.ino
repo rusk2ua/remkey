@@ -21,6 +21,8 @@
 //                                    B:R      PTT input opened (button release / switch off)
 //                                    B:H      PTT input already closed at power-up
 //   M:<0|1>    sidetone on/off        W:<wpm>  speed pot changed
+//   Z:<0|1>    report key events      Y:<0|1>  key down / key up (only after Z:1;
+//                                              the Mac client plays the sidetone)
 //   P:1        PTT on                 D        text queue drained / tune ended
 //   P:0        PTT off after queued   P:<0|1>  PTT output actually changed
 //              CW + hang time
@@ -40,7 +42,7 @@
 #include "config.h"
 #include "keyer_types.h"
 
-#define FW_VERSION "0.4.1"
+#define FW_VERSION "0.5.0"
 
 // ---------------------------------------------------------------------------
 // Morse table
@@ -101,6 +103,7 @@ static bool wdogEnabled = DEFAULT_WDOG;
 static bool pttOn = false;
 static bool ledOn = false;
 static bool keyDown = false;
+static bool keyReports = false;   // Z:1 -> report every key-down/up as Y:1 / Y:0
 static uint32_t lastRxMs = 0;
 
 static void setWpm(int w) {
@@ -116,6 +119,7 @@ static void cwLed(bool on) {
 }
 
 static void keyLine(bool down, bool driveOutput) {
+  if (keyReports && down != keyDown) Serial.println(down ? F("Y:1") : F("Y:0"));
   keyDown = down;
   digitalWrite(PIN_KEY_OUT, (down && driveOutput) ? HIGH : LOW);
   cwLed(down);             // on-board LED follows every element sent, on both roles
@@ -469,6 +473,7 @@ static void handleLine(const char *s) {
       if (f >= 200 && f <= 1500) toneHz = f;
       break;
     }
+    case 'Z': keyReports = (atoi(arg) != 0); break;
     case 'M': sidetoneOn = (atoi(arg) != 0); if (!sidetoneOn) noTone(PIN_SIDETONE); break;
     case 'P':
       if (atoi(arg) != 0) {

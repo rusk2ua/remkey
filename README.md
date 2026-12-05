@@ -215,7 +215,7 @@ pio run -e client  -t upload --upload-port /dev/cu.usbserial-110
 pio run -e station -t upload --upload-port COM7
 ```
 
-**Check it.** Open a serial monitor at 115200 baud with line ending set to newline. You should see `V:remkey 0.4.1 client` (or `station`; the number is the firmware version). Type `?` to get a status line. On the client, send a few characters with the paddle and you'll see `K:` lines. On the station, `T:CQ` keys the opto and `P:1` / `P:0` drive PTT.
+**Check it.** Open a serial monitor at 115200 baud with line ending set to newline. You should see `V:remkey 0.5.0 client` (or `station`; the number is the firmware version). Type `?` to get a status line. On the client, send a few characters with the paddle and you'll see `K:` lines. On the station, `T:CQ` keys the opto and `P:1` / `P:0` drive PTT.
 
 Station watchdog: with PTT on or text queued, if the Nano hears nothing from the PC for 3 s it drops PTT, flushes text and prints `!:WDOG`. The service sends a heartbeat every second, so this only fires if the service or PC hangs.
 
@@ -316,8 +316,19 @@ This requires an AnyDesk plan that includes TCP tunneling.
 | **Ctrl-P** | Tower: PA power, transverter power, temperatures, 10 MHz reference lock |
 | **Ctrl-K** | Tower: Kuhne MKU 10 G5 status (`s`) and firmware version (`v`) |
 | **Ctrl-V** | Tower: supply voltage and current, measured cable resistance and drop |
+| **Ctrl-A** | Sidetone from the Mac ↔ from the travel keyer (see *Mac sidetone* below) |
 | **Ctrl-Q / Ctrl-C** | Quit. With PTT on, it first lets the station finish sending and release PTT (up to 15 s). Press again to quit at once. |
 | Typing | Sent as CW. Enter sends a space. `<SK>`, `<AR>`, `<BT>`, `<KN>` send prosigns. |
+
+### Mac sidetone (no hardware needed)
+
+If the travel keyer's sidetone jack isn't wired, or you only have the laptop and earbuds with you, the Mac can make the sidetone. The travel Nano (firmware 0.5.0 or later) reports every key-down and key-up over USB, and the client plays a soft-edged tone at `sidetone_hz` on the Mac's audio output. The Nano's own tone is muted while the Mac's is on, so you never hear two.
+
+1. Install the audio packages once: `.venv/bin/pip install -e '.[sidetone]'` (from `host/`).
+2. In `client.toml` set `mac_sidetone = true`, or press **Ctrl-A** while the client runs. `mac_sidetone_volume` (0 to 1, default 0.3) sets the level before the Mac's own volume; `mac_sidetone_device` picks an output by name (part of it is enough) instead of the system default.
+3. The client prints the output it opened and its audio latency, e.g. `sidetone from the Mac (600 Hz, External Headphones, audio latency 8 ms)`.
+
+**Use wired earbuds.** The Mac's headphone jack (or a USB-C adapter) adds about 10–20 ms in all, which you won't notice. Bluetooth earbuds such as AirPods add roughly 150–250 ms: at 18 WPM that's two to four dits late, which is very hard to send against. The client warns you when the output is Bluetooth. The receive audio over AnyDesk is a separate stream and is fine on Bluetooth.
 
 ### A typical 10 GHz QSO
 

@@ -3,6 +3,21 @@
 Versions are per component: the Python host package (`host/`), the remkey keyer
 firmware and the remtlm telemetry firmware each carry their own version.
 
+## 2026-12-05 (host 0.13.0, remkey 0.5.0)
+
+### remkey firmware 0.5.0
+- `Z:1` turns on key-event reports: every key-down and key-up (paddle or echoed text) is
+  sent to the host as `Y:1` / `Y:0`. Off by default, so older clients see no change.
+- Only the client (travel) Nano needs it; the station Nano doesn't need a reflash.
+
+### Host 0.13.0
+- Mac sidetone: with `mac_sidetone = true` (or **Ctrl-A**) the client plays the sidetone
+  on the Mac's audio output from the keyer's `Y:` events, with 5 ms raised-cosine edges,
+  and mutes the Nano's tone. New optional extra `.[sidetone]` (sounddevice, numpy).
+  Settings `mac_sidetone_volume` and `mac_sidetone_device`. Warns when the output is
+  Bluetooth, when the keyer firmware is older than 0.5.0, and when the audio packages are
+  missing; a key-down held over 3 s is treated as a lost key-up and goes quiet.
+
 ## 2026-11-27 (remtlm 0.7.1)
 
 ### remtlm firmware

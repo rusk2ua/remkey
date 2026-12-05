@@ -61,6 +61,7 @@ static void reset() {
   paddleKeysOut = DEFAULT_PADDLE_OUT;
   wdogEnabled = DEFAULT_WDOG;
   pttOn = ledOn = keyDown = false;
+  keyReports = false;
   relPending = relHang = false;
   pttHangMs = PTT_HANG_MS;
   setup();
@@ -509,11 +510,35 @@ static void test_leds() {
   CHECK(sim.pinOut[PIN_PTT_LED] == LOW, "L:0 did not clear PTT LED");
 }
 
+// Z:1 -> every key-down/up is reported as Y:1/Y:0 (Mac sidetone), in order,
+// for paddle and for text; Z:0 (the default) reports nothing.
+static void test_key_reports() {
+  reset();
+  paddleSend("E");
+  CHECK(countOf("Y:") == 0, "key events reported without Z:1");
+  reset();
+  send("Z:1");
+  paddleSend("A");                  // .-  -> two elements
+  CHECK(countOf("Y:1") == 2 && countOf("Y:0") == 2, "paddle: %zu down %zu up",
+        countOf("Y:1"), countOf("Y:0"));
+  size_t d = Serial.out.find("Y:1"), u = Serial.out.find("Y:0");
+  CHECK(d != std::string::npos && u != std::string::npos && d < u, "Y:1 must come before Y:0");
+  Serial.out.clear();
+  send("T:I");                      // ..  -> two elements
+  until([] { return tState == T_IDLE && qLen == 0 && !keyDown; }, 3000);
+  CHECK(countOf("Y:1") == 2 && countOf("Y:0") == 2, "text: %zu down %zu up",
+        countOf("Y:1"), countOf("Y:0"));
+  send("Z:0");
+  Serial.out.clear();
+  paddleSend("E");
+  CHECK(countOf("Y:") == 0, "key events still reported after Z:0");
+}
+
 static void test_status() {
   std::printf("status/version\n");
   reset();
   send("?");
-  CHECK(Serial.out.find("S:v=0.4.1") != std::string::npos, "status: %s", Serial.out.c_str());
+  CHECK(Serial.out.find("S:v=" FW_VERSION) != std::string::npos, "status: %s", Serial.out.c_str());
   send("V");
   CHECK(Serial.out.find("V:remkey") != std::string::npos, "version missing");
 }
@@ -533,6 +558,7 @@ int main() {
   test_ptt_button();
   test_long_runs_stream();
   test_client_paddle_does_not_key_rig();
+  test_key_reports();
   test_leds();
   test_ptt_release();
 #if REMKEY_ROLE == ROLE_CLIENT

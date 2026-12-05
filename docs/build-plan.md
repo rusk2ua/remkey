@@ -238,7 +238,7 @@ MKU's replies, with near-zero packet loss on the bench.
 
 Not needed for v1.0; noted so they don't get lost.
 
-- [ ] **Mac sidetone (backup, no hardware):** the client Nano sends key-down and key-up
+- [x] **Mac sidetone (backup, no hardware):** done in host 0.13.0 / remkey firmware 0.5.0. the client Nano sends key-down and key-up
       events over USB as you send, and the Mac client plays the sidetone through the Mac's
       own audio output. For trips when the keyer's sidetone jack isn't wired. Expect about
       10–20 ms of added delay through the Mac's headphone jack, fine at normal speeds;

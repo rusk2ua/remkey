@@ -11,6 +11,7 @@ Hotkeys (terminal):
     Ctrl-F  faster (+1 WPM)       Ctrl-S  slower (-1 WPM)
     Ctrl-G  status / RTT          Ctrl-P  tower PA power, temperatures, ref lock
     Ctrl-K  transverter (Kuhne) status and firmware version
+    Ctrl-A  sidetone from the Mac / from the Nano (see mac_sidetone in client.toml)
     Ctrl-V  tower supply voltage/current and measured cable resistance
     Ctrl-Q or Ctrl-C  quit
     Any other printable key is sent as CW; Enter sends a space.
@@ -32,12 +33,32 @@ from .serial_link import BACK, LOST, FakeLink, KeyerLink, SerialLink
 
 log = logging.getLogger("remkey.client")
 
+MAC_TONE_FW = (0, 5, 0)   # first travel-keyer firmware that reports key events (Y:1 / Y:0)
+
+
+def _fw_version(v_line: str) -> tuple[int, ...] | None:
+    """'remkey 0.5.0 client' -> (0, 5, 0)."""
+    parts = v_line.split()
+    if len(parts) < 2:
+        return None
+    try:
+        return tuple(int(x) for x in parts[1].split("."))
+    except ValueError:
+        return None
+
+
+def _default_tone_factory(cfg: ClientConfig):
+    from .sidetone import MacSidetone
+
+    return MacSidetone(cfg.sidetone_hz, cfg.mac_sidetone_volume, cfg.mac_sidetone_device)
+
+
 CTRL = {chr(i + 1): chr(ord("A") + i) for i in range(26)}  # '\x14' -> 'T'
 ESC = "\x1b"
 
 HOTKEY_HELP = (
     "Ctrl-T PTT | Ctrl-U tune | Esc abort | Ctrl-F/Ctrl-S speed | Ctrl-G status"
-    " | Ctrl-P PA | Ctrl-K XV | Ctrl-V supply | Ctrl-Q quit"
+    " | Ctrl-P PA | Ctrl-K XV | Ctrl-V supply | Ctrl-A Mac tone | Ctrl-Q quit"
 )
 
 
@@ -62,7 +83,8 @@ class Console:
 
 
 class ClientApp:
-    def __init__(self, cfg: ClientConfig, link: KeyerLink, console: Console | None = None):
+    def __init__(self, cfg: ClientConfig, link: KeyerLink, console: Console | None = None,
+                 tone_factory=_default_tone_factory):
         self.cfg = cfg
         self.link = link
         self.console = console or Console()
@@ -82,6 +104,11 @@ class ClientApp:
         self._tx_peak: tuple | None = None   # (watts or None, mV) peak during this PTT
         self.pwr: dict | None = None
         self._tx_pwr: tuple | None = None    # (lowest V, highest A) during this PTT
+        self.tone_factory = tone_factory
+        self.mac_tone = None                 # MacSidetone while the Mac is making the sidetone
+        self.want_mac_tone = cfg.mac_sidetone
+        self.keyer_fw: tuple[int, ...] | None = None
+        self._nano_muted = False             # we sent Z:1 + M:0 to this Nano since it booted
         link.set_handler(self.on_keyer_line)
 
     # ------------------------------------------------------------ outbound
@@ -230,6 +257,63 @@ class ClientApp:
             else:
                 self.console.event("no tower telemetry yet")
 
+    # ------------------------------------------------------------ Mac sidetone
+    def _start_mac_tone(self) -> bool:
+        if self.mac_tone is not None:
+            return True
+        try:
+            tone = self.tone_factory(self.cfg)
+            tone.start()
+        except ImportError:
+            self.console.event("Mac sidetone needs the audio packages:"
+                               " .venv/bin/pip install -e '.[sidetone]'")
+            return False
+        except Exception as exc:  # noqa: BLE001  (PortAudio errors, bad device name)
+            self.console.event(f"Mac sidetone: can't open the audio output ({exc})")
+            return False
+        self.mac_tone = tone
+        lat = getattr(tone, "latency_ms", None)
+        name = getattr(tone, "device_name", "")
+        extra = f", {name}" if name else ""
+        extra += f", audio latency {lat:.0f} ms" if isinstance(lat, (int, float)) else ""
+        self.console.event(f"sidetone from the Mac ({self.cfg.sidetone_hz} Hz{extra})")
+        if "airpods" in name.lower() or "bluetooth" in name.lower():
+            self.console.event("   Bluetooth adds about 150-250 ms more; wired earbuds are much better"
+                               " for sending")
+        return True
+
+    def _stop_mac_tone(self) -> None:
+        if self.mac_tone is not None:
+            self.mac_tone.stop()
+            self.mac_tone = None
+
+    def _apply_sidetone(self) -> None:
+        """Tell the travel keyer where the sidetone comes from (after its V: reply)."""
+        fw_ok = self.keyer_fw is not None and self.keyer_fw >= MAC_TONE_FW
+        if self.want_mac_tone and not fw_ok:
+            have = ".".join(map(str, self.keyer_fw)) if self.keyer_fw else "unknown"
+            self.console.event(f"!! Mac sidetone needs travel keyer firmware 0.5.0 or later"
+                               f" (it has {have}); reflash it. Sidetone stays on the Nano.")
+            self._stop_mac_tone()
+            return
+        if self.want_mac_tone and self._start_mac_tone():
+            self.link.send("Z:1")
+            self.link.send("M:0")            # one tone, not two
+            self._nano_muted = True
+            return
+        self.want_mac_tone = False
+        self._stop_mac_tone()
+        if self._nano_muted:                 # a freshly booted Nano is already Z:0 M:1
+            self.link.send("Z:0")
+            self.link.send("M:1")
+            self._nano_muted = False
+
+    def toggle_mac_tone(self) -> None:
+        self.want_mac_tone = not self.want_mac_tone
+        if not self.want_mac_tone:
+            self.console.event("sidetone from the Nano")
+        self._apply_sidetone()
+
     # ------------------------------------------------------------ keyer events
     def _init_keyer(self) -> None:
         self.link.send(f"W:{self.wpm}")
@@ -239,6 +323,10 @@ class ClientApp:
     def _keyer_lost(self) -> None:
         """Travel keyer unplugged: the PTT button is gone, so release PTT gracefully."""
         self.keyer_up = False
+        self.keyer_fw = None
+        self._nano_muted = False             # it reboots to its defaults when it comes back
+        if self.mac_tone is not None:
+            self.mac_tone.key(False)         # don't leave a tone stuck on
         self.ptt_switch_on = False           # unknown now; the keyer reports B:H when it's back
         if self.station_ptt and not self.releasing:
             self._send({"t": "ptt", "on": False})
@@ -285,8 +373,13 @@ class ClientApp:
                 self.set_wpm(int(line[2:]), tell_keyer=False)
             except ValueError:
                 pass
+        elif line == "Y:1" or line == "Y:0":
+            if self.mac_tone is not None:
+                self.mac_tone.key(line == "Y:1")
         elif line.startswith("V:"):
             self.console.event(f"travel keyer: {line[2:]}")
+            self.keyer_fw = _fw_version(line[2:])
+            self._apply_sidetone()
         elif line.startswith("E:"):
             self.console.event(f"travel keyer error: {line}")
 
@@ -310,6 +403,8 @@ class ClientApp:
                 self.status()
             elif key == "P":
                 self.show_tlm()
+            elif key == "A":
+                self.toggle_mac_tone()
             elif key == "K":
                 if not self._send({"t": "xvq"}):
                     self.console.event("transverter status needs the station link")
@@ -568,6 +663,7 @@ async def _amain(cfg: ClientConfig, dry_run: bool, keyboard: bool) -> None:
     try:
         await app.run()
     finally:
+        app._stop_mac_tone()
         link.send("L:0")
         link.close()
 

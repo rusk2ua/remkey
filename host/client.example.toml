@@ -30,3 +30,10 @@ ptt_switch = "momentary"
 
 reconnect_s = 3.0
 heartbeat_s = 1.0
+
+# Sidetone from the Mac instead of the travel Nano (Ctrl-A toggles while running).
+# Needs travel keyer firmware 0.5.0+ and:  .venv/bin/pip install -e '.[sidetone]'
+# Use wired earbuds: Bluetooth (AirPods) adds ~150-250 ms, too late to send against.
+mac_sidetone = false
+mac_sidetone_volume = 0.3      # 0 to 1, before the Mac's own volume
+mac_sidetone_device = ""       # part of an output's name, e.g. "Headphones"; "" = default
