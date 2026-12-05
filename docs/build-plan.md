@@ -102,10 +102,18 @@ the paddle at the radio, and N1MM+ is unaffected.
 - [ ] Reconnect the tower
 - [ ] Test from the house over the phone hotspot (schedule with a nearby 10 GHz station, or a local receiver)
 - [ ] Determine the wait needed after PTT before keying (MKU sequencer default 50 ms, plus PA/relay)
-- [ ] Real away-from-home session (hotel or a friend's internet)
+- [x] Real away-from-home session (hotel or a friend's internet): from a hotel, 2026-12-05
 - [ ] Note the RTT (Ctrl-G) on a poor connection: ________ ms
 
 **Done when:** you've completed a QSO from away.
+
+QSOs from away:
+
+- 2026-12-05, **K2DH** (remote himself, from his winter place in Florida): first remote
+  QSO. Worked well at 18 WPM; hotel Wi-Fi delay was acceptable. No sidetone (client jack
+  not wired yet), sent by watching the PTT LED, which led to the Mac sidetone.
+- 2026-12-05, **VE2ZAZ**: went really well, with the Mac sidetone (host 0.13.1, keyer
+  firmware 0.5.0).
 
 ---
 
@@ -238,7 +246,8 @@ MKU's replies, with near-zero packet loss on the bench.
 
 Not needed for v1.0; noted so they don't get lost.
 
-- [x] **Mac sidetone (backup, no hardware):** done in host 0.13.0 / remkey firmware 0.5.0. the client Nano sends key-down and key-up
+- [x] **Mac sidetone (backup, no hardware):** done in host 0.13.1 / remkey firmware 0.5.0
+      (`mac_sidetone`, Ctrl-A). The client Nano sends key-down and key-up
       events over USB as you send, and the Mac client plays the sidetone through the Mac's
       own audio output. For trips when the keyer's sidetone jack isn't wired. Expect about
       10–20 ms of added delay through the Mac's headphone jack, fine at normal speeds;
