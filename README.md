@@ -89,6 +89,7 @@ tests/firmware_sim/            g++ simulation of the sketch (timing, decoder, wa
 .github/workflows/ci.yml       CI: Python on Linux/Windows/macOS, simulation, firmware builds
 docs/build-plan.md             phased build checklist, parts to tower installation
 docs/serial-commands.md        sending CW by hand from the Serial Monitor
+docs/off-the-shelf-env-sensors.md  idea: bought humidity sensors feeding the box-air alerts
 CHANGELOG.md                   per-component versions and changes
 CONTRIBUTING.md, SECURITY.md   how to run the checks; security model and reporting
 ```
@@ -932,6 +933,12 @@ The manual lists what `s` reports (sequencer delays, frequency settings, referen
 - Network protocol: JSON lines over TCP, documented in `host/remkey/protocol.py`.
 - Serial protocol: newline-terminated commands at 115200 baud, documented at the top of `firmware/remkey/remkey.ino`.
 - Telemetry packets: `$RT,...` tower readings, `$RS,...` supply-box readings, `$RP,...` optional top-box supply readings, `$RK,...` transverter replies, from 0.7.0 `$RA,...` dish elevation, `$RB,...` box air and `$RC,...` the BME280's calibration constants, and from 0.8.0 `$RE,...` and `$RF,...`, the same two from the supply box, documented in `firmware/remtlm/tlm_proto.h`.
+
+## Ideas for expansion
+
+Ideas that have been looked into but not built. Each has its own page in `docs/`.
+
+- **Off-the-shelf humidity sensors** ([docs/off-the-shelf-env-sensors.md](docs/off-the-shelf-env-sensors.md)): for stations that want humidity and condensation alerts without building an RK-301 or RK-302 box. It covers why the base's E220 can't receive a YoLink sensor, and compares sensors whose readings the station service could take in: Ecowitt (through an RTL-SDR and `rtl_433`, or Ecowitt's gateway), Shelly H&T Gen3, YoLink through its hub's API, SensorPush, SwitchBot and Govee. It ends with a sketch of how they'd feed the existing box-air alerts, dashboard and archive. The best fit is an Ecowitt sensor read locally, with no account. Nothing on that page is implemented or tested.
 
 ## Related
 
