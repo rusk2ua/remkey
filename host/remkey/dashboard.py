@@ -536,6 +536,12 @@ class Dashboard:
                 st.received = st.lost = st.resets = 0
                 st.recent.clear()
             log.info("dashboard: min/max and link counters reset (from %s)", peer)
+        elif action == "elev_rezero":
+            try:
+                hub.rezero(peer)
+            except ValueError as exc:
+                return await self._send(writer, 409, (str(exc) + "\n").encode(), "text/plain; charset=utf-8")
+            log.info("dashboard: dish elevation re-zeroed (from %s)", peer)
         elif action == "mark":
             text = re.sub(r"[^\x20-\x7e]", "", str(msg.get("text", ""))).strip()[:MARK_MAX]
             if not text:
@@ -612,6 +618,7 @@ def build_state(svc, public: bool = False) -> dict:
     st["dish"] = None if d is None else {
         "ok": d["ok"], "age_s": round(now - d["time"], 1),
         **({k: d[k] for k in ("deg", "raw_deg", "temp_c", "moving", "g")} if d["ok"] else {}),
+        "sensor": d.get("sensor"), "zero": hub.zero_state(),
         "calibrated": m.calibrated, "cal_points": len(m.points), "cal_offset": m.offset,
         "cal_gain": m.gain, "cal_resid": m.residual_deg(), "tc": m.tc,
     }

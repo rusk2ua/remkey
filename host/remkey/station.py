@@ -22,6 +22,7 @@ from pathlib import Path
 from . import protocol as P
 from .config import StationConfig, load_station
 from .dashboard import Dashboard, Extremes, History
+from .elevzero import ElevZero, cal_key
 from .envarchive import EnvArchive
 from .sensors import Bme280Cal, Elevation, adxl_temp_c, dew_point_c, sea_level_hpa
 from .serial_link import BACK, LOST, FakeLink, KeyerLink, SerialLink
@@ -127,6 +128,14 @@ class TelemetryHub:
             alts = {BOX_TOWER: cfg.env_altitude_m, BOX_PSU: cfg.env_psu_altitude_m}
             self.archive = EnvArchive(folder, alts)
         self._dish_hist_t = 0.0
+        # re-zero on the dish's fixed stop (dashboard button), kept across restarts
+        zpath = cfg.elev_zero_file
+        if not zpath and cfg.tlm_csv:
+            zpath = str(Path(cfg.tlm_csv).parent / "elev-zero.json")
+        self.zero = ElevZero(zpath or None)
+        self.zero_key = cal_key(cfg.elev_axis, cfg.elev_cal, cfg.elev_tc_deg_per_c, cfg.elev_t_ref_c)
+        self._still: deque[tuple] = deque()          # (time, unzeroed deg, raw deg) while still
+        self.dish_sensor: str | None = None
         # for the web dashboard
         self.alerts: deque[dict] = deque(maxlen=200)
         self.on_alert = None                          # callable(dict), set by the dashboard
@@ -296,16 +305,35 @@ class TelemetryHub:
     # ------------------------------------------------------------ dish elevation, box environment
     def _on_tilt(self, p: TiltPacket) -> None:
         now = time.time()
-        self._flag("dead:tilt", not p.ok, "dish elevation sensor (ADXL355) not answering",
+        name = self.dish_sensor or "ADXL355/ADXL345"
+        self._flag("dead:tilt", not p.ok, f"dish elevation sensor ({name}) not answering",
                    "dish elevation sensor answering again")
         if not p.ok:
-            self.dish = {"ok": False, "time": now}
+            self.dish = {"ok": False, "time": now, "sensor": self.dish_sensor}
+            self._still.clear()
             return
+        if p.chip != self.dish_sensor:
+            if p.chip == "ADXL345" and not self.zero.applies(p.chip, self.zero_key):
+                self._alert("info", f"dish elevation: {p.chip} found, not zeroed yet. Rest the dish "
+                                    f"on its {self.cfg.elev_stop_deg:g}\u00b0 stop and press Re-zero "
+                                    "on the dashboard")
+            elif self.dish_sensor is not None:
+                self._alert("info", f"dish elevation sensor is now an {p.chip} "
+                                    f"(was {self.dish_sensor})")
+            self.dish_sensor = p.chip
         raw = self.elev.raw(p.x, p.y, p.z)
-        temp = adxl_temp_c(p.t_raw)
-        deg = self.elev.degrees(raw, temp)
+        temp = adxl_temp_c(p.t_raw) if p.chip == "ADXL355" else None    # the ADXL345 has none
+        deg0 = self.elev.degrees(raw, temp)
+        deg = deg0 + self.zero.shift_for(p.chip, self.zero_key)
+        if p.moving:
+            self._still.clear()
+        else:
+            self._still.append((now, deg0, raw))
+            while self._still and now - self._still[0][0] > 60.0:
+                self._still.popleft()
         self.dish = {"ok": True, "deg": deg, "raw_deg": raw, "temp_c": temp, "moving": p.moving,
-                     "g": math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) / 256000.0, "time": now}
+                     "g": math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) / 256000.0, "time": now,
+                     "sensor": p.chip, "deg_unzeroed": deg0}
         if p.moving != self.dish_moving:
             self.dish_moving = p.moving
             log.info("dish %s at %.2f deg", "moving" if p.moving else "still", deg)
@@ -315,6 +343,67 @@ class TelemetryHub:
             self.history.add_dish(now, deg)
         if self.on_elev:
             self.on_elev(self.elev_message())
+
+    REZERO_WINDOW_S = 30.0
+    REZERO_MIN_READINGS = 3
+    REZERO_MAX_SPREAD_DEG = 0.5
+    REZERO_FIRST_MAX_DEG = 20.0
+
+    def rezero(self, peer: str = "") -> dict:
+        """The dish is resting on its stop: make the last 30 s of still readings read the
+        stop's elevation from now on. Raises ValueError (a message for the operator) if the
+        readings don't look like a dish sitting on the stop."""
+        now = time.time()
+        d = self.dish
+        stop = self.cfg.elev_stop_deg
+        if not d or not d.get("ok") or now - d["time"] > self.REZERO_WINDOW_S:
+            raise ValueError("No recent elevation reading from the tower.")
+        if d.get("moving"):
+            raise ValueError("The dish is moving. Wait until it has been still on the stop for 30 s.")
+        pts = [(e, r) for t, e, r in self._still if now - t <= self.REZERO_WINDOW_S]
+        if len(pts) < self.REZERO_MIN_READINGS:
+            raise ValueError(f"Not enough still readings yet ({len(pts)} in the last 30 s, need "
+                             f"{self.REZERO_MIN_READINGS}). Wait a little and try again.")
+        degs = [e for e, _ in pts]
+        spread = max(degs) - min(degs)
+        if spread > self.REZERO_MAX_SPREAD_DEG:
+            raise ValueError(f"The readings are unsteady ({spread:.2f}\u00b0 spread over 30 s; wind?). "
+                             "Try again when it's calmer.")
+        mean0 = sum(degs) / len(degs)
+        sensor = d["sensor"]
+        valid = self.zero.applies(sensor, self.zero_key)
+        old = self.zero.shift_deg if valid else 0.0
+        now_reads = mean0 + old
+        limit = self.cfg.elev_rezero_max_deg if valid else self.REZERO_FIRST_MAX_DEG
+        if abs(now_reads - stop) > limit:
+            raise ValueError(f"The dish reads {now_reads:.2f}\u00b0, more than {limit:g}\u00b0 from the "
+                             f"stop ({stop:g}\u00b0). Is it really resting on the stop? (The limit is "
+                             f"elev_rezero_max_deg in station.toml.)")
+        shift = stop - mean0
+        change = shift - old
+        env = self.env.get(BOX_TOWER) or {}
+        box_air = env.get("temp_c") if env.get("ok") and not env.get("waiting") else None
+        entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "shift_deg": round(shift, 4),
+                 "change_deg": round(change, 4) if valid else None,
+                 "raw_deg": round(sum(r for _, r in pts) / len(pts), 4),
+                 "readings": len(pts), "spread_deg": round(spread, 4), "sensor": sensor,
+                 "sensor_temp_c": None if d.get("temp_c") is None else round(d["temp_c"], 2),
+                 "box_air_c": None if box_air is None else round(box_air, 2), "from": peer}
+        self.zero.set(shift, sensor, self.zero_key, entry)
+        d["deg"] = d["deg_unzeroed"] + shift
+        self._alert("info", f"dish re-zeroed on the {stop:g}\u00b0 stop: offset {shift:+.2f}\u00b0 "
+                            + (f"({change:+.2f}\u00b0 change)" if valid else "(first zero)")
+                            + (f" from {peer}" if peer else ""))
+        if self.on_elev:
+            self.on_elev(self.elev_message())
+        return {"shift_deg": shift, "change_deg": change, "readings": len(pts)}
+
+    def zero_state(self) -> dict:
+        z = self.zero
+        s = self.dish_sensor
+        return {"valid": bool(s) and z.applies(s, self.zero_key), "shift_deg": z.shift_deg,
+                "time": z.time, "sensor": z.sensor, "stop_deg": self.cfg.elev_stop_deg,
+                "last_change_deg": (z.history[-1].get("change_deg") if z.history else None)}
 
     def elev_message(self) -> dict | None:
         """The latest elevation, for the dashboard's live dial. One sensor on the frame that

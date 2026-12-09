@@ -19,6 +19,7 @@
 #define A3 17
 #define PROGMEM
 #define F(s) (s)
+typedef char __FlashStringHelper;   // F() strings are plain char here
 #define memcpy_P memcpy
 
 struct SimState {

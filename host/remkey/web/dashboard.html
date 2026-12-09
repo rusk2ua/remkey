@@ -97,6 +97,8 @@ button, input[type=text] {
   border: 1px solid var(--border); border-radius: 6px; padding: 5px 11px;
 }
 button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+.dish-actions { margin-top: 10px; }
 button:hover { border-color: var(--text-muted); }
 button[aria-pressed=true] { background: var(--series-1); border-color: var(--series-1); color: #fff; }
 input[type=text] { width: 220px; }
@@ -199,7 +201,8 @@ details.envhist > .inner { padding: 14px 16px; }
         <svg viewBox="0 0 320 152" role="img" aria-label="Dish elevation dial"></svg>
         <div class="read"><span class="big" id="dish-deg">—</span><span class="unit">°</span><span class="moving" id="dish-moving">moving</span></div>
       </div>
-      <div id="dish-body"><div class="empty">No elevation sensor heard yet (tower firmware 0.7.0 or later, with an ADXL355).</div></div>
+      <div id="dish-body"><div class="empty">No elevation sensor heard yet (tower firmware 0.7.0 or later with an ADXL355, or 0.9.0 or later with an ADXL345).</div></div>
+      <div class="dish-actions"><button id="btn-rezero" disabled title="With the dish resting on its stop: make the last 30 s of readings read the stop's elevation">Re-zero: dish is on the stop</button></div>
     </article>
     <article class="card" id="card-env">
       <h2>Box environment <span class="sub" id="env-sub"></span></h2>
@@ -518,21 +521,34 @@ function renderDish(L) {
   const d = S.dish;
   if (!d) return;
   const rows = [];
+  const sensor = d.sensor || "ADXL355", is345 = sensor === "ADXL345", z = d.zero || {};
   if (d.ok) {
     dishLive(d);
     $("#dish-sub").textContent = `last reading ${ago(d.age_s + lag)}`;
-    rows.push(["Raw angle", `${num(d.raw_deg, 3)}° · sensor ${num(d.temp_c, 1)} °C · ${num(d.g, 3)} g`]);
-    rows.push(["Calibration", !d.calibrated ? st("warn", "none yet: raw angle shown (see README, Dish elevation)")
+    rows.push(["Raw angle", `${num(d.raw_deg, 3)}° · ${sensor}`
+      + (d.temp_c === null || d.temp_c === undefined ? "" : ` ${num(d.temp_c, 1)} °C`) + ` · ${num(d.g, 3)} g`]);
+    rows.push(["Calibration", !d.calibrated ? (z.valid ? "zero on the stop only (no inclinometer points, gain 1)"
+        : st("warn", "none yet: raw angle shown (see README, Dish elevation)"))
       : `${d.cal_points} point${d.cal_points === 1 ? "" : "s"}` + (d.cal_resid !== null ? ` · fit within ${num(d.cal_resid, 3)}°` : "")
-        + (d.tc ? ` · ${num(d.tc, 4)}°/°C` : " · no temperature fit yet")]);
+        + (is345 ? "" : d.tc ? ` · ${num(d.tc, 4)}°/°C` : " · no temperature fit yet")]);
+    const stop = `${num(z.stop_deg ?? 0, 0)}° stop`;
+    if (z.valid) {
+      const chg = z.last_change_deg === null || z.last_change_deg === undefined ? "" : ` (last change ${z.last_change_deg >= 0 ? "+" : ""}${num(z.last_change_deg, 2)}°)`;
+      rows.push([`Zero (${stop})`, `offset ${z.shift_deg >= 0 ? "+" : ""}${num(z.shift_deg, 2)}°, set ${ago(S.now - z.time)}${chg}`]);
+    } else if (is345) {
+      rows.push([`Zero (${stop})`, st("warn", "not zeroed yet: rest the dish on the stop for 30 s, then press Re-zero")]);
+    }
     const X = S.extremes || {};
     if (X.elev) rows.push(["Since reset", `${num(X.elev[0], 2)}° – ${num(X.elev[1], 2)}°`]);
   } else {
     $("#dish-gauge").classList.add("off");
     $("#dish-moving").classList.remove("on");
-    rows.push(["Elevation sensor", st("bad", "ADXL355 not answering")]);
+    rows.push(["Elevation sensor", st("bad", `${d.sensor || "sensor"} not answering`)]);
   }
   $("#dish-body").replaceChildren(dl(rows));
+  const b = $("#btn-rezero");
+  b.disabled = !d.ok || !!d.moving;
+  b.textContent = `Re-zero: dish is on the ${num(z.stop_deg ?? 0, 0)}° stop`;
 }
 
 // Box environment: the BME280 in each box, side by side. Every value the sensor gives
@@ -975,6 +991,7 @@ function connect() {
     const m = JSON.parse(e.data);
     if (S && S.dish) Object.assign(S.dish, { ok: true, deg: m.deg, raw_deg: m.raw_deg, moving: m.moving });
     dishLive(m);
+    $("#btn-rezero").disabled = !!m.moving;    // the button follows "moving" at once
   });
   es.addEventListener("alert", e => {
     const a = JSON.parse(e.data);
@@ -1035,6 +1052,11 @@ async function act(body) {
 }
 $("#btn-clear").addEventListener("click", () => { if (confirm("Clear the alert list? (The station log keeps them.)")) act({ action: "clear_alerts" }); });
 $("#btn-reset").addEventListener("click", () => { if (confirm("Start new min/max and link-loss counts?")) act({ action: "reset_stats" }); });
+$("#btn-rezero").addEventListener("click", () => {
+  const stop = num((S && S.dish && S.dish.zero && S.dish.zero.stop_deg) ?? 0, 0);
+  if (confirm(`Is the dish resting on its ${stop}° stop, and has it been still for 30 s?\n\nThe station will average the last 30 s of readings and make them read ${stop}.00° from now on.`))
+    act({ action: "elev_rezero" });
+});
 async function addMark() {
   const i = $("#mark-text"), text = i.value.trim();
   if (!text) { i.focus(); return; }
@@ -1059,7 +1081,7 @@ function playBeep() {
 
 if (CLOUD) {
   document.title = "Tower telemetry (cloud copy) · remkey";
-  for (const id of ["#btn-mark", "#btn-reset", "#btn-clear", "#mark-text"]) $(id).style.display = "none";
+  for (const id of ["#btn-mark", "#btn-reset", "#btn-clear", "#mark-text", "#btn-rezero"]) $(id).style.display = "none";
   $(".note").textContent = "Read-only copy, updated by the station every few seconds. Markers and resets are on the dashboard at home.";
   pollCloud();
   setInterval(pollCloud, 5000);

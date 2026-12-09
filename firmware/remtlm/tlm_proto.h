@@ -53,7 +53,9 @@
 //   seq        0..255, the tower's own $RA counter
 //   x, y, z    acceleration, 20-bit ADXL355 counts at +-2 g (256000 = 1 g, nominal)
 //   t_raw      ADXL355 temperature, 12-bit (1885 at 25 C, -9.05 per C, nominal)
-//   ok         1 = sensor answering; 0 = not found (all values 0, sent every 30 s)
+//   ok         1 = ADXL355 answering; 2 = ADXL345 answering (0.9.0+; x/y/z scaled to
+//              the ADXL355's counts, t_raw 0: no temperature sensor); 0 = not found
+//              (all values 0, sent every 30 s)
 //   moving     1 = live mode (the dish is moving), 0 = still
 //
 // Box environment (TOWER with ENV_ENABLE, 0.7.0+): raw BME280 readings every 10 s,

@@ -108,8 +108,8 @@ i_max_alert = 0.0      # peak current above this
 i_min_alert = 0.0      # average current below this (something in the box lost power)
 
 # ---------------------------------------------------------------------------
-# Dish elevation (ADXL355 on the dish) and tower box air (BME280), tower firmware
-# 0.7.0+. README section 9, "Dish elevation and box environment".
+# Dish elevation (ADXL355, or from 0.9.0 an ADXL345, on the dish) and tower box air
+# (BME280), tower firmware 0.7.0+. README section 9, "Dish elevation and box environment".
 # ---------------------------------------------------------------------------
 # The sensor axis that points along the dish's boresight (printed on the breakout):
 # "x", "y" or "z", with a "-" if it points backwards. Roll about the boresight
@@ -124,10 +124,17 @@ elev_cal = [
   # [10.29, 10.00],
   # [20.33, 20.00],
 ]
-# Temperature coefficient, fitted once from a few weeks parked at the stop:
+# Temperature coefficient (ADXL355 only), fitted once from a few weeks parked at the stop:
 #   python -m remkey.elevfit remkey-tlm.csv --config station.toml
 elev_tc_deg_per_c = 0.0
 elev_t_ref_c = 25.0
+# Re-zero on the dish's fixed stop (the dashboard's Re-zero button; the way to take out
+# an ADXL345's temperature drift). The offset is kept in elev_zero_file ("" =
+# elev-zero.json next to tlm_csv). A re-zero is refused if the dish reads more than
+# elev_rezero_max_deg from the stop (the first one allows 20 deg).
+elev_stop_deg = 0.0
+elev_rezero_max_deg = 3.0
+elev_zero_file = ""
 # Dashboard dial range
 elev_min_deg = -2.0
 elev_max_deg = 22.0

@@ -58,12 +58,14 @@ The level shifter's low side takes its 3.3 V from the Nano's 3V3 pin (A16). It d
 
 ### Tower sensor board (dish elevation and box environment, for a RK-302 Rev A)
 
-![Tower sensor board](proto-tower-sensors.png)
+![Tower sensor board](proto-tower-sensors.png?v=2)
 
-This board adds the ADXL355 (dish elevation) and the BME280 (temperature, humidity and pressure inside the box) to a RK-302 Rev A board. Both sensors are 3.3 V parts on I2C, and the Nano is a 5 V part, so they go through a level shifter. It's the same BSS138 4-channel module the RK-302 uses for the MKU serial link: channel 1 carries SDA, channel 2 SCL. Its own 10k pull-ups serve as the I2C pull-ups on both sides. (RK-302 Rev B does the same job on the board, with the spare channels 3 and 4 of its own shifter.)
+This board adds the dish elevation sensor (an ADXL345 or ADXL355) and the BME280 (temperature, humidity and pressure inside the box) to a RK-302 Rev A board. Both sensors are 3.3 V parts on I2C, and the Nano is a 5 V part, so they go through a level shifter. It's the same BSS138 4-channel module the RK-302 uses for the MKU serial link: channel 1 carries SDA, channel 2 SCL. Its own 10k pull-ups serve as the I2C pull-ups on both sides. (RK-302 Rev B does the same job on the board, with the spare channels 3 and 4 of its own shifter.)
 
 1. **The shifter** in two 1x6 sockets: LV1 in D2 … LV4 in D7, HV1 in F2 … HV4 in F7, going by the labels printed on the module. Rows 6 and 7 hold the unused channels 3 and 4; nothing else goes in them. Column E is under the module: leave it empty.
-2. **The sensor leads** on the 3.3 V side, each in the same order from the top (SDA, SCL, 3V3, GND): the ADXL355 plate in B2–B5, the BME280 in C2–C5. A 1x4 header in each lets you unplug them.
+2. **The sensor leads** on the 3.3 V side, each in the same order from the top (SDA, SCL, 3V3, GND), each into a 1x4 female header so it unplugs:
+   - **B2–B5: the elevation sensor's lead.** The sensor itself isn't on this board: it's on its own small plate bolted to the dish frame, so it tilts with the dishes, and a 4-wire lead runs from it into the box to this header.
+   - **C2–C5: the BME280's lead,** from the sensor inside the box.
 3. **Five wires to the Rev A board:**
    - J2 → the Nano's A4 (SDA) and J3 → A5 (SCL). Rev A leaves those socket pads unconnected: solder to them on the underside.
    - J4 → +5 V and J5 → GND, for example at the Nano socket's 5V and GND pins.
@@ -72,9 +74,12 @@ This board adds the ADXL355 (dish elevation) and the BME280 (temperature, humidi
 
 **The sensors:**
 
-- **ADXL355 plate:** the breakout on its own small, stiff plate, bolted to the dish structure, with the 4-wire lead to B2–B5. Wired for I2C: CS/SCL to SCL, MOSI/SDA to SDA, SCLK/VSSIO to GND, MISO/ASEL to GND (address 0x1D; to 3.3 V for 0x53), VSUPPLY and VDDIO to 3.3 V. Check those straps against your breakout's documentation.
+- **Elevation sensor on the dish frame:** the breakout on its own small, stiff plate, bolted to the dish frame, with its 4-wire lead to B2–B5. Keep the lead under about 1 m, or use twisted pairs (SDA with GND, SCL with 3V3).
+  - **ADXL345 (GY-291 board, firmware 0.9.0+):** VCC to 3V3, GND, SDA, SCL to theirs, CS to 3V3 (I2C mode), SDO to GND (address 0x53; to 3V3 for 0x1D), INT1 and INT2 unconnected. Stand the board on edge with its printed X (or Y) arrow along the boresight; don't use Z. Re-zero it on the dish's 0° stop from the dashboard now and then (README, "Dish elevation and box environment").
+  - **ADXL355:** CS/SCL to SCL, MOSI/SDA to SDA, SCLK/VSSIO to GND, MISO/ASEL to GND (address 0x1D; to 3.3 V for 0x53), VSUPPLY and VDDIO to 3.3 V. Check those straps against your breakout's documentation.
+  - An ADXL335 (GY-61, analog outputs) or an ADXL375 won't work.
 - **BME280:** on its lead to C2–C5, placed as in [Mounting the BME280](#mounting-the-bme280) below. CSB to 3.3 V (I2C mode) and SDO to GND (0x76) or 3.3 V (0x77); most breakouts strap these already.
-- The firmware finds either address of each sensor by itself, and it tells a real BME280 from a BMP280 (no humidity).
+- The firmware finds either address of each sensor by itself, tells an ADXL345 from an ADXL355, and tells a real BME280 from a BMP280 (no humidity).
 
 ### Supply box air sensor board (BME280, for a RK-301 Rev A)
 
@@ -231,8 +236,8 @@ If it's too loud in your headphones, change the 220 Ω to 1k.
 | 2 | DS18B20 probes | Tower: PA heatsink, transverter case |
 | 1 | BSS138 4-channel level shifter | Tower sensor board: two 1x6 sockets, D2–D7 and F2–F7 |
 | 2 | 1x6 female header | Tower sensor board: sockets for the shifter |
-| 2 | 1x4 header | Tower sensor board: B2–B5 (ADXL355 lead), C2–C5 (BME280 lead) |
-| 1 | ADXL355 breakout | Dish plate, I2C (see the straps above) |
+| 2 | 1x4 header | Tower sensor board: B2–B5 (elevation sensor lead), C2–C5 (BME280 lead) |
+| 1 | ADXL345 (GY-291) or ADXL355 breakout | On its plate on the dish frame, I2C (see the straps above) |
 | 1 | BME280 breakout | Inside the tower-top box, I2C |
 | 1 | BSS138 4-channel level shifter | Supply box air sensor board: two 1x6 sockets, D2–D7 and F2–F7 |
 | 1 | AMS1117-3.3 module | Supply box air sensor board: 1x3 socket, C9–C11 |

@@ -7,6 +7,7 @@ Packets (see firmware/remtlm/tlm_proto.h):
                                                        tower-base supply box (own seq)
     $RK,<id>,<cmd>,<part>,<total>,<text>,<call>*HH     transverter serial reply, in parts
     $RA,<seq>,<x>,<y>,<z>,<t_raw>,<ok>,<moving>,<call>*HH   dish elevation, raw ADXL355 (0.7.0+)
+                                                            or ADXL345 (ok=2, 0.9.0+)
     $RB,<seq>,<p_raw>,<t_raw>,<h_raw>,<chip>,<ok>,<call>*HH box environment, raw BME280 (0.7.0+)
     $RC,<chip>,<33 bytes hex>,<call>*HH                    BME280 calibration constants (0.7.0+)
     $RE / $RF: the same two from a BME280 in the supply box (0.8.0+)
@@ -90,6 +91,7 @@ class TiltPacket:
     ok: bool           # False: sensor not found (values 0)
     moving: bool       # live mode: sent every 200 ms while the dish moves
     call: str
+    chip: str = "ADXL355"   # or "ADXL345" (ok=2 on the air, 0.9.0+; t_raw 0, no temperature)
 
 
 # Which box a box-air packet came from, and its packet letters (data, calibration).
@@ -193,7 +195,8 @@ def parse_any(line: str):
             if len(f) != 9:
                 return None
             return TiltPacket(seq=int(f[1]), x=int(f[2]), y=int(f[3]), z=int(f[4]), t_raw=int(f[5]),
-                              ok=f[6] == "1", moving=f[7] == "1", call=f[8])
+                              ok=f[6] in ("1", "2"), moving=f[7] == "1", call=f[8],
+                              chip="ADXL345" if f[6] == "2" else "ADXL355")
         if body.startswith(("RB,", "RE,")):
             f = body.split(",")
             if len(f) != 8:
@@ -249,7 +252,8 @@ def format_supply(p: PowerPacket) -> str:
 
 def format_tilt(p: TiltPacket) -> str:
     """Inverse of parse_any for $RA (tests and the bench simulator)."""
-    return _seal(f"RA,{p.seq},{p.x},{p.y},{p.z},{p.t_raw},{int(p.ok)},{int(p.moving)},{p.call}")
+    ok = 0 if not p.ok else 2 if p.chip == "ADXL345" else 1
+    return _seal(f"RA,{p.seq},{p.x},{p.y},{p.z},{p.t_raw},{ok},{int(p.moving)},{p.call}")
 
 
 def format_env(p: EnvPacket) -> str:

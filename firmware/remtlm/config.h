@@ -129,8 +129,10 @@
 // (docs/prototype). The tower sends raw readings; the shack PC turns them into
 // degrees, temperature, humidity and pressure with the calibration in station.toml,
 // so recalibrating never needs a reflash.
-//   TILT_ENABLE  ADXL355 on the frame that carries both dishes (one actuator, one
-//                sensor; address 0x1D or 0x53, found automatically)
+//   TILT_ENABLE  ADXL355 or ADXL345 on the frame that carries both dishes (one actuator,
+//                one sensor; either chip at 0x1D or 0x53, found automatically, 0.9.0+
+//                for the ADXL345). The ADXL345 drifts more with temperature: the
+//                station re-zeroes it on the 0 degree stop (dashboard button).
 //   ENV_ENABLE   BME280 in the box (0x76 or 0x77; a BMP280 works too, without humidity).
 //                Also used by the PSU role (0.8.0+): a BME280 in the supply box,
 //                through a small BSS138 shifter on its I2C bus (RK-301 Rev B: J2 "AIR").
@@ -154,6 +156,8 @@
 #define LIVE_PERIOD_MS    200UL    // live elevation packet rate while the dish moves
 #define LIVE_HOLD_MS      3000UL   // keep sending this long after the last movement
 #define LIVE_THRESHOLD    350L     // counts between 200 ms averages that mean "moving"
+#define LIVE_THRESHOLD_345 1500L   // the same for the noisier ADXL345 (1500 = about 0.34 deg)
+#define TILT345_BW_RATE   0x08     // ADXL345 BW_RATE: 25 Hz output, 12.5 Hz bandwidth
 #define LIVE_GUARD_MS     450UL    // no live packet this long after a $RT (supply box slot)
 #define ENV_PERIOD_MS     10000UL  // BME280 reading
 #define ENV_CAL_PERIOD_MS 300000UL // resend the BME280 calibration constants

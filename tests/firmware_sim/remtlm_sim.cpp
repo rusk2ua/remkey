@@ -89,7 +89,7 @@ static void testPsu() {
   ina.shunt = 1600;     // 4.0 mV across 3.75 mOhm = 1066 mA
   dallas.count = 1;
   boot();
-  CHECK(Serial.out.find("V:remtlm 0.8.0 psu") != std::string::npos, "version line: %s", Serial.out.c_str());
+  CHECK(Serial.out.find("V:remtlm " FW_VERSION " psu") != std::string::npos, "version line: %s", Serial.out.c_str());
   CHECK(e220.cfg.TRANSMISSION_MODE.enableRSSI == RSSI_DISABLED, "psu keeps the RSSI byte off");
   CHECK(Serial.out.find("I:INA226 ok at 0x40") != std::string::npos, "INA226 found at 0x40");
 
@@ -282,7 +282,7 @@ static void testTower() {
   ina.shunt = 2400;     // 6 mV -> 1600 mA
   dallas.count = 2;
   boot();
-  CHECK(Serial.out.find("V:remtlm 0.8.0 tower") != std::string::npos, "version line");
+  CHECK(Serial.out.find("V:remtlm " FW_VERSION " tower") != std::string::npos, "version line");
   CHECK(e220.cfg.TRANSMISSION_MODE.enableRSSI == RSSI_DISABLED, "tower keeps the RSSI byte off");
   CHECK(Serial.out.find("I:temperature probes=2") != std::string::npos, "two probes");
   run(4600);
@@ -291,7 +291,7 @@ static void testTower() {
   CHECK(count("$RS,") == 0, "tower never sends $RS");
 #if TILT_ENABLE
   // no sensors on the bus: one "not found" each at the first report, then every 30 s
-  CHECK(Serial.out.find("I:ADXL355 not found") != std::string::npos, "ADXL355 not found");
+  CHECK(Serial.out.find("I:dish sensor (ADXL355/ADXL345) not found") != std::string::npos, "dish sensor not found");
   CHECK(Serial.out.find("I:BME280 not found") != std::string::npos, "BME280 not found");
   CHECK(count("$RA,") == 1 && count("$RB,") == 1, "one not-found $RA/$RB: %d %d", count("$RA,"), count("$RB,"));
   for (auto &s : sent)
@@ -300,7 +300,7 @@ static void testTower() {
   CHECK(count("$RC,") == 0, "no calibration without a BME280");
 #else
   CHECK(count("$RA,") == 0 && count("$RB,") == 0 && count("$RC,") == 0, "no sensor packets when disabled");
-  CHECK(Serial.out.find("ADXL355") == std::string::npos, "ADXL355 not probed");
+  CHECK(Serial.out.find("ADXL3") == std::string::npos, "dish sensor not probed");
 #endif
 #if PWR_ENABLE
   CHECK(Serial.out.find("I:INA226 ok") != std::string::npos, "INA226 found");
@@ -522,6 +522,64 @@ static void testTowerSensors() {
 }
 #endif
 
+#if REMTLM_ROLE == ROLE_TOWER && TILT_ENABLE
+// ADXL345 (0.9.0): found by its ID in place of an ADXL355, set up for full resolution
+// +-2 g, readings scaled x1000 to the ADXL355's counts, ok=2 and t_raw 0 in $RA, and
+// the higher movement threshold (sensor noise alone doesn't start live mode).
+static void testAdxl345() {
+  std::printf("ADXL345\n");
+  adxl.present = false;
+  run(SENSOR_FAIL_LIMIT * TILT_SAMPLE_MS + 500);
+  adxl = AdxlSim();
+  adxl.be345();
+  adxl.addr = 0x53;
+  adxl.x345 = 4;                            // about +0.9 deg on x
+  adxl.y345 = -1;
+  adxl.z345 = 256;
+  adxl.present = true;
+  Serial.out.clear();
+  sent.clear();
+  run(SENSOR_RETRY_MS + 4500);
+  CHECK(Serial.out.find("I:ADXL345 ok") != std::string::npos, "ADXL345 found");
+  CHECK(adxl.regs[0x31] == 0x08 && adxl.regs[0x2C] == TILT345_BW_RATE && adxl.regs[0x2D] == 0x08,
+        "ADXL345 set up: format %02X rate %02X power %02X", adxl.regs[0x31], adxl.regs[0x2C], adxl.regs[0x2D]);
+  int ra = 0;
+  for (auto &s : sent) {
+    if (s.second.rfind("$RA,", 0) != 0) continue;
+    CHECK(tlmValid(s.second.c_str()), "valid: %s", s.second.c_str());
+    if (fieldOf(s.second, 6) != "2") continue;
+    ra++;
+    CHECK(fieldOf(s.second, 2) == "4000" && fieldOf(s.second, 3) == "-1000" && fieldOf(s.second, 4) == "256000" &&
+          fieldOf(s.second, 5) == "0" && fieldOf(s.second, 7) == "0", "$RA from the ADXL345: %s", s.second.c_str());
+  }
+  CHECK(ra >= 1, "$RA with ok=2: %d", ra);
+  // one count of jitter on every axis (1000 in ADXL355 counts) is not movement
+  sent.clear();
+  for (int i = 0; i < 30; i++) {
+    adxl.x345 = 4 + (i & 1);
+    adxl.y345 = -1 - (i & 1);
+    run(100);
+  }
+  bool live = false;
+  for (auto &s : sent) if (s.second.rfind("$RA,", 0) == 0 && fieldOf(s.second, 7) == "1") live = true;
+  CHECK(!live, "sensor noise doesn't start live mode");
+  // a real move does: 2 counts per 100 ms (~0.45 deg)
+  sent.clear();
+  for (int i = 0; i < 10; i++) {
+    adxl.x345 += 2;
+    run(100);
+  }
+  live = false;
+  for (auto &s : sent) if (s.second.rfind("$RA,", 0) == 0 && fieldOf(s.second, 7) == "1") live = true;
+  CHECK(live, "a real move starts live mode");
+  // gone and back, by name
+  adxl.present = false;
+  Serial.out.clear();
+  run(3000);
+  CHECK(Serial.out.find("I:ADXL345 not answering") != std::string::npos, "ADXL345 gone");
+}
+#endif
+
 #if REMTLM_ROLE == ROLE_BASE
 // Run until the base sends something on the LoRa port (the noise query), at most ms.
 static void runUntilSent(uint32_t ms) {
@@ -628,6 +686,7 @@ int main() {
   testTower();
 #if TILT_ENABLE
   testTowerSensors();
+  testAdxl345();
 #endif
 #else
   testBase();

@@ -15,13 +15,29 @@ extern InaSim ina;
 // ADXL355: byte registers, auto-increment. Data registers are filled from x/y/z/temp.
 struct AdxlSim {
   bool present = false;
+  bool is345 = false;                 // an ADXL345 instead: 16-bit counts, 256 per g
+  int32_t x345 = 0, y345 = 0, z345 = 256;
   uint8_t addr = 0x1D;
   int32_t x = 0, y = 0, z = 256000;   // 20-bit counts
   uint16_t temp = 1885;               // 12-bit
   uint8_t regs[64] = {};
   int reads = 0;                      // data reads (register 0x06 onwards)
   AdxlSim() { regs[0] = 0xAD; regs[1] = 0x1D; regs[2] = 0xED; regs[0x2C] = 0x81; regs[0x2D] = 0x01; }
+  void be345() {
+    is345 = true;
+    for (auto &r : regs) r = 0;
+    regs[0] = 0xE5;
+    regs[0x2C] = 0x0A;
+  }
   void fill() {
+    if (is345) {
+      int32_t v[3] = {x345, y345, z345};
+      for (int k = 0; k < 3; k++) {
+        regs[0x32 + 2 * k] = (uint8_t)(v[k] & 0xFF);
+        regs[0x33 + 2 * k] = (uint8_t)((v[k] >> 8) & 0xFF);
+      }
+      return;
+    }
     regs[6] = (uint8_t)(temp >> 8) & 0x0F;
     regs[7] = (uint8_t)temp;
     int32_t v[3] = {x, y, z};
@@ -98,7 +114,7 @@ class TwoWire {
     }
     if (adxl.present && a == adxl.addr) {
       adxl.fill();
-      if (reg_ == 0x06) adxl.reads++;
+      if (reg_ == (adxl.is345 ? 0x32 : 0x06)) adxl.reads++;
       for (uint8_t i = 0; i < n; i++) rx_.push_back(adxl.regs[(reg_ + i) & 63]);
       return n;
     }

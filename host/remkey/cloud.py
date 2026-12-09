@@ -291,7 +291,7 @@ def summary_html(st: dict) -> str:
     d = st.get("dish")
     if d is not None:
         if not d.get("ok"):
-            rows.append(("Dish elevation", "sensor (ADXL355) not answering"))
+            rows.append(("Dish elevation", f"sensor ({d.get('sensor') or 'ADXL355/ADXL345'}) not answering"))
         else:
             cal = "calibrated" if d.get("calibrated") else "UNCALIBRATED (raw angle)"
             rows.append(("Dish elevation (10/24 GHz frame)",

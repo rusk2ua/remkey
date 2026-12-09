@@ -64,7 +64,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "0.8.0"
+#define FW_VERSION "0.9.0"
 
 SoftwareSerial loraSerial(PIN_E220_TXD, PIN_E220_RXD);   // (rx, tx) from the Nano's side
 LoRa_E220 e220(&loraSerial, PIN_E220_AUX, PIN_E220_M0, PIN_E220_M1);
@@ -196,7 +196,7 @@ static void serviceTemp(uint32_t now) {
 
 #if HAS_WIRE
 // ===========================================================================
-// I2C, shared by the INA226, the ADXL355 and the BME280
+// I2C, shared by the INA226, the ADXL355 or ADXL345, and the BME280
 // ===========================================================================
 static void i2cBegin() {
   static bool started = false;
@@ -209,7 +209,7 @@ static void i2cBegin() {
 #endif
 
 #if HAS_TILT || HAS_ENV
-// Byte registers with an auto-incrementing address (ADXL355, BME280).
+// Byte registers with an auto-incrementing address (ADXL355, ADXL345, BME280).
 static bool regWrite(uint8_t addr, uint8_t reg, uint8_t v) {
   Wire.beginTransmission(addr);
   Wire.write(reg);
@@ -640,10 +640,16 @@ static bool refLocked() {
 }
 
 #if HAS_TILT
-// --- Dish elevation: ADXL355 ---------------------------------------------------
+// --- Dish elevation: ADXL355 or ADXL345 ------------------------------------------
 // Every TILT_SAMPLE_MS one x/y/z sample goes into two sums: the 200 ms tick (live
 // mode and movement detection) and the report interval (the $RA before each $RT).
+// Either chip, found by its ID at 0x1D or 0x53. The ADXL345's readings are scaled to
+// the ADXL355's counts (256000 = 1 g), so the shack PC's math is the same for both;
+// $RA's ok field says which it is (1 = ADXL355, 2 = ADXL345, no temperature).
+#define CHIP_ADXL355 1
+#define CHIP_ADXL345 2
 static uint8_t tiltAddr = 0;                 // 0 = not found
+static uint8_t tiltChip = 0;
 static uint8_t tiltFails = 0;
 static uint32_t tiltNext = 0, tiltRetry = 0, tiltMissingAt = 0;
 static int32_t tkSum[3], rpSum[3], tkLast[3];
@@ -656,14 +662,40 @@ static uint32_t tickNext = 0, liveUntil = 0, guardUntil = 0;
 
 static bool tiltLive(uint32_t now) { return (int32_t)(liveUntil - now) > 0; }
 
+static bool tiltSetup(uint8_t a) {
+  uint8_t id[3];
+  if (!regRead(a, 0x00, id, 3)) return false;
+  if (id[0] == 0xAD && id[1] == 0x1D && id[2] == 0xED) {
+    // ADXL355: standby, +-2 g with I2C fast mode, output rate / low-pass, then measure
+    tiltChip = CHIP_ADXL355;
+    return regWrite(a, 0x2D, 0x01) && regWrite(a, 0x2C, 0x01) && regWrite(a, 0x28, TILT_ODR_LPF) &&
+           regWrite(a, 0x2D, 0x00);
+  }
+  if (id[0] == 0xE5) {
+    // ADXL345: standby, full resolution +-2 g (256 counts/g, right-justified),
+    // 25 Hz output (12.5 Hz bandwidth, the lowest noise that keeps up), no FIFO, measure
+    tiltChip = CHIP_ADXL345;
+    return regWrite(a, 0x2D, 0x00) && regWrite(a, 0x31, 0x08) && regWrite(a, 0x2C, TILT345_BW_RATE) &&
+           regWrite(a, 0x38, 0x00) && regWrite(a, 0x2D, 0x08);
+  }
+  return false;
+}
+
+static const __FlashStringHelper *tiltName() {
+  return tiltChip == CHIP_ADXL345 ? F("ADXL345") : F("ADXL355");
+}
+
+static void tiltSays(const __FlashStringHelper *what) {
+  Serial.print(F("I:"));
+  Serial.print(tiltName());
+  Serial.println(what);
+}
+
 static bool tiltInit() {
-  static const uint8_t addrs[2] = {0x1D, 0x53};   // ASEL low, high
+  static const uint8_t addrs[2] = {0x1D, 0x53};   // ADXL355 ASEL / ADXL345 SDO: high, low
   for (uint8_t i = 0; i < 2; i++) {
-    uint8_t a = addrs[i], id[3];
-    if (!regRead(a, 0x00, id, 3) || id[0] != 0xAD || id[1] != 0x1D || id[2] != 0xED) continue;
-    // standby, +-2 g with I2C fast mode, output rate / low-pass, then measure
-    if (regWrite(a, 0x2D, 0x01) && regWrite(a, 0x2C, 0x01) && regWrite(a, 0x28, TILT_ODR_LPF) &&
-        regWrite(a, 0x2D, 0x00)) {
+    uint8_t a = addrs[i];
+    if (tiltSetup(a)) {
       tiltAddr = a;
       tiltFails = 0;
       tkHave = false;
@@ -680,29 +712,37 @@ static void serviceTilt(uint32_t now) {
   if (!tiltAddr) {
     if ((int32_t)(now - tiltRetry) >= 0) {
       tiltRetry = now + SENSOR_RETRY_MS;
-      if (tiltInit()) Serial.println(F("I:ADXL355 ok"));
+      if (tiltInit()) tiltSays(F(" ok"));
     }
     return;
   }
   if ((int32_t)(now - tiltNext) < 0) return;
   tiltNext = now + TILT_SAMPLE_MS;
-  uint8_t b[11];                             // TEMP2, TEMP1, then X, Y, Z (3 bytes each)
-  if (!regRead(tiltAddr, 0x06, b, 11)) {
+  uint8_t b[11];                             // ADXL355: TEMP2, TEMP1, then X, Y, Z (3 bytes each)
+  bool is345 = tiltChip == CHIP_ADXL345;     // ADXL345: X, Y, Z, 2 bytes each, low byte first
+  if (!regRead(tiltAddr, is345 ? 0x32 : 0x06, b, is345 ? 6 : 11)) {
     if (++tiltFails >= SENSOR_FAIL_LIMIT) {  // one failure is a byte arriving mid-read
       tiltAddr = 0;
       tiltRetry = now + SENSOR_RETRY_MS;
-      Serial.println(F("I:ADXL355 not answering"));
+      tiltSays(F(" not answering"));
     }
     return;
   }
   tiltFails = 0;
-  tiltTemp = (uint16_t)(((uint16_t)(b[0] & 0x0F) << 8) | b[1]);
+  if (is345) tiltTemp = 0;                   // no temperature sensor
+  else tiltTemp = (uint16_t)(((uint16_t)(b[0] & 0x0F) << 8) | b[1]);
   for (uint8_t k = 0; k < 3; k++) {
-    const uint8_t *p = b + 2 + 3 * k;        // 20 bits, left-justified, two's complement
-    uint32_t v = ((uint32_t)p[0] << 12) | ((uint32_t)p[1] << 4) | (p[2] >> 4);
-    if (v & 0x80000UL) v |= 0xFFF00000UL;
-    tkSum[k] += (int32_t)v;
-    rpSum[k] += (int32_t)v;
+    int32_t v;
+    if (is345) {
+      v = (int32_t)(int16_t)((uint16_t)b[2 * k] | ((uint16_t)b[2 * k + 1] << 8)) * 1000L;  // 256 -> 256000 per g
+    } else {
+      const uint8_t *p = b + 2 + 3 * k;      // 20 bits, left-justified, two's complement
+      uint32_t u = ((uint32_t)p[0] << 12) | ((uint32_t)p[1] << 4) | (p[2] >> 4);
+      if (u & 0x80000UL) u |= 0xFFF00000UL;
+      v = (int32_t)u;
+    }
+    tkSum[k] += v;
+    rpSum[k] += v;
   }
   tkN++;
   rpN++;
@@ -716,7 +756,7 @@ static void sendTilt(const int32_t *v, uint8_t ok, uint8_t moving) {
   d.y = v[1];
   d.z = v[2];
   d.tRaw = ok ? tiltTemp : 0;
-  d.ok = ok;
+  d.ok = ok ? tiltChip : 0;
   d.moving = moving;
   d.call = CALLSIGN;
   int n = tlmFormatTilt(buf, sizeof(buf), &d);
@@ -731,11 +771,12 @@ static void tiltTick(uint32_t now) {
   if (!tiltAddr || tkN == 0) return;
   int32_t avg[3];
   bool moved = false;
+  int32_t thr = tiltChip == CHIP_ADXL345 ? LIVE_THRESHOLD_345 : LIVE_THRESHOLD;
   for (uint8_t k = 0; k < 3; k++) {
     avg[k] = tkSum[k] / (int32_t)tkN;
     tkSum[k] = 0;
     int32_t dlt = avg[k] - tkLast[k];
-    if (tkHave && (dlt > LIVE_THRESHOLD || dlt < -LIVE_THRESHOLD)) moved = true;
+    if (tkHave && (dlt > thr || dlt < -thr)) moved = true;
     tkLast[k] = avg[k];
   }
   tkN = 0;
@@ -902,7 +943,8 @@ void setup() {
 #endif
 #if HAS_TILT
   i2cBegin();
-  Serial.println(tiltInit() ? F("I:ADXL355 ok") : F("I:ADXL355 not found"));
+  if (tiltInit()) tiltSays(F(" ok"));
+  else Serial.println(F("I:dish sensor (ADXL355/ADXL345) not found"));
   tiltRetry = millis() + SENSOR_RETRY_MS;
 #endif
 #if HAS_ENV

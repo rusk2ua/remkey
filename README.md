@@ -434,7 +434,7 @@ Three more Nanos bring tower readings into the radio room over one LoRa channel.
 
 **In one paragraph:** remtlm tells you what's happening on the tower while you operate. Two small boxes on the tower measure the things the radio can't see, such as PA output, reference lock, temperatures, supply voltage and dish elevation, and send them by LoRa radio to a receiver in the shack. The station service that already runs remkey turns the readings into hotkey readouts, alerts, a live web dashboard and an optional cloud copy you can check from anywhere.
 
-**1. The tower-top box reports what the rig can't see.** A Nano in the box on the back of the dish watches the PA's power-sense output, the transverter's own power monitor, its 10 MHz reference lock and its key line to the sequencer, sampling every 5 ms so that even a single CW dit is caught. It also reads two temperature probes, the transverter's serial status (read-only), the dish elevation from an ADXL355 on the dish frame, and the box's air temperature, humidity and pressure. It sends a short report every 2 seconds, every half second while the PA is transmitting, and an elevation reading 5 times a second while the dish moves.
+**1. The tower-top box reports what the rig can't see.** A Nano in the box on the back of the dish watches the PA's power-sense output, the transverter's own power monitor, its 10 MHz reference lock and its key line to the sequencer, sampling every 5 ms so that even a single CW dit is caught. It also reads two temperature probes, the transverter's serial status (read-only), the dish elevation from an accelerometer (ADXL345 or ADXL355) on the dish frame, and the box's air temperature, humidity and pressure. It sends a short report every 2 seconds, every half second while the PA is transmitting, and an elevation reading 5 times a second while the dish moves.
 
 **2. The supply box reports on its own.** A second Nano, in the supply box at the tower base, measures the voltage and current going up the tower cable and the box temperature. It is separate so it can be built first and keeps reporting even if the top box is down. Both boxes share one radio channel: the supply box listens for each tower report and sends its own in the gap right after it, so the two never collide.
 
@@ -452,7 +452,7 @@ The **tower-top box** (TOWER image) is set up for a **Kuhne MKU 10 G5** transver
 - **The key line to the sequencer** (MKU CON1 pin 8, PTT out, active low; tower firmware 0.6.0+): whether it was keyed during each interval, and its voltage. Changes are reported right away. It tells you which side failed when the MKU transmits but the PA doesn't, and it catches a key line stuck low
 - **Two DS18B20 probes**: PA heatsink and MKU case
 - **The MKU's serial status**: the `v` (firmware) reply once after boot, then the `s` (status) reply every minute, relayed verbatim
-- **Dish elevation** (tower firmware 0.7.0+): one ADXL355 on the frame that carries both dishes (10 and 24 GHz, one actuator). The dashboard shows it on an analog-style dial, updated 5 times a second while the dish moves
+- **Dish elevation** (tower firmware 0.7.0+; 0.9.0+ for an ADXL345): one accelerometer on the frame that carries both dishes (10 and 24 GHz, one actuator). The dashboard shows it on an analog-style dial, updated 5 times a second while the dish moves
 - **Box air** (0.7.0+): a BME280 in the box for temperature, humidity, pressure and dew point, with a condensation alert
 
 The **supply box at the tower base** (PSU image) is separate, so it can go in before the top box and keeps reporting if the top box is down:
@@ -473,7 +473,7 @@ The top box can optionally get its own INA226 as well (`PWR_ENABLE 1`). With bot
 │ MKU pin 8 PTT out ► A3 │                  │            │                              │
 │ DS18B20 ×2 ───────► D5 │   Nano     $RT  │    LoRa    │  ─► client: Ctrl-P, Ctrl-K,   │
 │ MKU pins 11/12 ◄──► D11/D12 (via shifter)│     ▲      │     Ctrl-V, alerts, TX summary│
-│ ADXL355, BME280 (+opt. INA226) ─► A4/A5  │     ║      │                              │
+│ ADXL345/355, BME280 (+INA226) ─► A4/A5   │     ║      │                              │
 └───────────────▲──────────────────────────┘     ║      └──────────────────────────────┘
                 ║ tower cable (+/−)              ║
  TOWER BASE     ║                                ║
@@ -534,7 +534,7 @@ The station service opens both shack ports. The keying path and the telemetry pa
 | 1 | DS18B20 probe + 4.7 kΩ resistor | Supply box: box temperature |
 | 1 | Weatherproof box with cable glands | Tower |
 | (1+1) | INA226 module + shunt | Optional, tower top (`PWR_ENABLE 1`): measured cable drop |
-| 1 | ADXL355 breakout, wired for I2C | Tower (0.7.0+): dish elevation, on its own stiff plate on the dish frame |
+| 1 | ADXL345 (GY-291) or ADXL355 breakout, wired for I2C | Tower: dish elevation, on its own stiff plate on the dish frame (ADXL345 needs 0.9.0+) |
 | 1 | BME280 breakout (a real BME280: a BMP280 has no humidity) | Tower (0.7.0+): box air |
 | 1 | BME280 breakout, AMS1117-3.3 module, BSS138 4-channel shifter module, 4-wire lead | Supply box (0.8.0+): box air (on RK-301 Rev B the shifter and regulator plug into the board; on a Rev A, wire them by hand) |
 | 2 | 4-wire leads | Tower: to J2/J3 on RK-302 Rev B, or to the sensor board on a Rev A |
@@ -698,7 +698,7 @@ Afterwards, the Nano finds its module already set and skips the write at boot: n
    - CH340 Nanos get their COM number from the USB port they're plugged into. FTDI Nanos carry a serial number, so they keep their own COM number in any port.
 3. At boot, each Nano prints `V:remtlm 0.4.0 tower|base|psu`, then `C:ok ch=77 freq_khz=927125`. The first boot also prints `C:written`, since it writes the settings to the module once.
    - `C:ERR read config` means the Nano can't talk to the module: check the M0, M1 and AUX wiring and the module's power.
-4. The tower also prints `I:temperature probes=2` (and `I:INA226 ok` if it has one). From 0.7.0 it also prints `I:ADXL355 ok` and `I:BME280 ok` (or `not found`; it keeps looking every 5 s, so a sensor plugged in later is picked up). It sends a `$RA` before every `$RT`, a `$RC` at the first report and a `$RB` every 10 s. **The base Nano must run 0.7.0 or later too:** older base firmware rejects these packets and prints `E:bad packet #n` for each one, which the station service logs as a warning (a pair every 30 s while a sensor is missing, more once it's found).
+4. The tower also prints `I:temperature probes=2` (and `I:INA226 ok` if it has one). From 0.7.0 it also prints `I:ADXL355 ok` (`I:ADXL345 ok` from 0.9.0) and `I:BME280 ok` (or `not found`; it keeps looking every 5 s, so a sensor plugged in later is picked up). It sends a `$RA` before every `$RT`, a `$RC` at the first report and a `$RB` every 10 s. **The base Nano must run 0.7.0 or later too:** older base firmware rejects these packets and prints `E:bad packet #n` for each one, which the station service logs as a warning (a pair every 30 s while a sensor is missing, more once it's found).
 5. The supply box prints `I:temperature probes=1` and `I:INA226 ok`, then `$RS,...` every 2 s. When it starts hearing the tower it prints `I:tower heard, sending in its gaps`, and from then on each `$RS` follows a tower `$RT`. If the tower goes quiet it prints `I:tower not heard, sending on own timer`.
    - From 0.7.1 the line says where it found the chip, e.g. `I:INA226 ok at 0x44`. Modules differ in how they strap the A0/A1 address pins (the CJMCU-226 gives 0x40; some others 0x44), so the firmware tries `INA226_ADDR` first and then searches 0x40–0x4F.
    - `I:INA226 not found` means the I2C wiring is wrong or the chip isn't answering anywhere in that range; the Nano keeps working, reports `ok=0`, and retries every 5 s.
@@ -728,7 +728,7 @@ In `station.toml`, set `tlm_port` to the base Nano's COM port. Then:
   - **MKU transmitting but no PA output** (MON at or above `mon_tx_mv`, PA sense below `pa_tx_mv`, for `pa_silent_s`). The alert says whether the key line to the sequencer was asserted: if it was, look at the sequencer and PA; if not, the MKU isn't keying them (its PTT out or the pin 8 wiring). Needs tower firmware 0.6.0
   - **Key line stuck keyed:** asserted continuously for `ptt_stuck_s` (default 120 s; set it longer than your longest transmission). The alert includes the supply current and the PA heatsink temperature, which both climb when the PA stays keyed
   - **Box humidity** at or above `env_rh_warn`, and **near condensation**: box air within `env_dew_margin_c` of its dew point. Each box alerts on its own (`tower box …`, `supply box …`), with the same limits
-  - Elevation sensor (ADXL355) or either box air sensor (BME280) not answering
+  - Elevation sensor (ADXL345/ADXL355) or either box air sensor (BME280) not answering
 - **TX summary:** when you drop PTT, the client prints `last TX: PA peak … W | supply min … V, peak … A`.
 - **Signal strength:** with base firmware 0.5.0 or later, the dashboard's tower and supply-box cards show a "Signal at shack" line: the latest RSSI, the 5-minute average and worst case, and the margin over the noise floor. The margin is shown as a warning below 10 dB. The cloud summary has the same figures.
 - **Key line:** the dashboard's tower card shows "Key line (MKU pin 8)": keyed or not, its voltage, and how long it's been keyed. The cloud summary and `tlmview` show it too.
@@ -851,18 +851,23 @@ A useful `i_min_alert` (current well below normal) catches something in the box 
 
 From tower firmware 0.7.0 and host 0.11.0, the tower-top box can carry two I2C sensors:
 
-- **An ADXL355** on the frame that carries both dishes. One actuator moves the frame, so one sensor gives the elevation of both. It measures gravity, so it reads the true elevation above the horizon whatever the mast and tower are doing.
+- **An accelerometer** on the frame that carries both dishes: an ADXL355, or (tower firmware 0.9.0 and host 0.14.0 or later) the much cheaper ADXL345. One actuator moves the frame, so one sensor gives the elevation of both. It measures gravity, so it reads the true elevation above the horizon whatever the mast and tower are doing.
 - **A BME280** inside the box: air temperature, humidity and pressure. The host works out the dew point and warns before anything condenses.
 
-Both are 3.3 V parts and the Nano is a 5 V part, so they go through a level shifter. On RK-302 Rev B that's channels 3 and 4 of the shifter already on the board, with two headers: J2 "ELEV" for the ADXL355 plate and J3 "AIR" for the BME280. Both are pinned SDA, SCL, 3V3, GND from the square pad. On a Rev A, the [sensor board](docs/prototype/README.md#tower-sensor-board-dish-elevation-and-box-environment-for-a-rk-302-rev-a) does the same job with a second shifter module, and the same leads fit it.
+Both are 3.3 V parts and the Nano is a 5 V part, so they go through a level shifter. On RK-302 Rev B that's channels 3 and 4 of the shifter already on the board, with two headers: J2 "ELEV" for the lead from the elevation sensor on the dish frame and J3 "AIR" for the BME280. Both are pinned SDA, SCL, 3V3, GND from the square pad. On a Rev A, the [sensor board](docs/prototype/README.md#tower-sensor-board-dish-elevation-and-box-environment-for-a-rk-302-rev-a) does the same job with a second shifter module, and the same leads fit it.
 
 ![Tower sensors: ADXL355 and BME280 on I2C through the shifter's channels 3 and 4](docs/img/remtlm-tower-sensors-schematic.svg)
 
-**Why the ADXL355:** what matters for elevation is how far the zero moves with temperature. Consumer IMUs such as the LSM6DS3 drift about 0.03° per °C, which uses up a 0.25° budget in under 10 °C. The ADXL355 is guaranteed to 0.15 mg/°C (about 0.009°/°C) in a hermetic package, and its drift repeats, so a one-time temperature fit removes most of it.
+**ADXL355 or ADXL345:** what matters for elevation is how far the zero moves with temperature.
+
+- **ADXL355:** guaranteed to 0.15 mg/°C (about 0.009°/°C) in a hermetic package, and its drift repeats, so a one-time temperature fit removes most of it. About 0.5° over a 60 °C year at worst, before the fit. The catch is the price of a breakout.
+- **ADXL345** (GY-291 boards, a few dollars): about 0.8 mg/°C on X and Y (typical, no guaranteed maximum) and 4.5 mg/°C on Z. Over a 60 °C year that's roughly 2–3° on X or Y. It has no temperature sensor, so instead the station **re-zeroes it on the dish's 0° stop**: rest the dish on the stop and press the dashboard's Re-zero button (below). Do that every few weeks, or whenever the weather has changed a lot, and the drift is taken out where it's measured. Use its X or Y axis along the boresight, never Z.
+- Don't use an ADXL335 (analog outputs, e.g. GY-61 boards) or an ADXL375 (a ±200 g shock sensor, about 3° per count for tilt). The firmware finds neither.
 
 **Mounting:**
-- Put the ADXL355 breakout on its own small, stiff plate, bolted to the dish frame. A large PCB flexes as it heats and cools, and the sensor reads that flex as tilt.
-- The plate can sit at any roll about the boresight; only the axis along the boresight matters. Set it as `elev_axis` (`"x"`, `"y"` or `"z"`, with a `-` if it points backwards).
+- Put the breakout on its own small, stiff plate, bolted to the dish frame. A large PCB flexes as it heats and cools, and the sensor reads that flex as tilt. A 4-wire lead (SDA, SCL, 3V3, GND) runs from it into the box; keep it under about 1 m, or use twisted pairs (SDA with GND, SCL with 3V3).
+- The plate can sit at any roll about the boresight; only the axis along the boresight matters. Set it as `elev_axis` (`"x"`, `"y"` or `"z"`, with a `-` if it points backwards). For an ADXL345, stand the board on edge so its printed X (or Y) arrow points along the boresight.
+- **ADXL345 (GY-291) wiring:** VCC to the lead's 3V3, GND to GND, SDA and SCL to theirs, **CS to 3V3** (I2C mode) and **SDO to GND** (address 0x53; to 3V3 for 0x1D). INT1 and INT2 stay unconnected. Many GY-291 boards strap CS and SDO already; tying them is harmless either way.
 - Shade the box from direct sun if you can: the smaller the temperature swing, the less there is to correct.
 - The BME280 hangs on its own lead inside the box, off the walls and away from the warm parts: see [Mounting the BME280](docs/prototype/README.md#mounting-the-bme280).
 
@@ -871,13 +876,17 @@ Both are 3.3 V parts and the Nano is a 5 V part, so they go through a level shif
 1. Set `elev_axis` and restart the station service. The dashboard, or `python -m remkey.tlmview` with the service stopped, shows the raw angle.
 2. With the dish on its 0° stop, hold the inclinometer on the dish rim (on a prime-focus dish the rim plane is square to the boresight) and note both readings. Repeat at a few angles across the range you use, e.g. 5°, 10° and 20°.
 3. Enter the pairs as `elev_cal = [[raw, inclinometer], ...]` and restart. One pair sets the zero; two or more also correct the sensor's scale. The dashboard shows how well the line fits the points.
-4. **Temperature, once:** leave the dish parked on the stop for a few weeks of changing weather (a 20 °C swing or more), then run `python -m remkey.elevfit remkey-tlm.csv --config station.toml`. It prints `elev_tc_deg_per_c` and `elev_t_ref_c` for `station.toml`, and how much they tighten the readings. Nothing needs repeating after that.
+4. **Temperature, ADXL355, once:** leave the dish parked on the stop for a few weeks of changing weather (a 20 °C swing or more), then run `python -m remkey.elevfit remkey-tlm.csv --config station.toml`. It prints `elev_tc_deg_per_c` and `elev_t_ref_c` for `station.toml`, and how much they tighten the readings. Nothing needs repeating after that.
+5. **Temperature, ADXL345: re-zero on the stop.** Drive the dish down onto its stop, wait until the dashboard has shown it still for 30 s, and press **Re-zero: dish is on the 0° stop** in the elevation card. The station averages the last 30 s of readings and from then on adds the offset that makes them read the stop's elevation (`elev_stop_deg`, 0 by default). It refuses if the dish is moving, if the readings are unsteady (more than 0.5° of spread: wind), or if the reading is more than `elev_rezero_max_deg` (3°) from the stop, which catches a press with the dish raised. The very first zero accepts up to 20°, for a plate that isn't mounted square.
+   - The offset is kept in `elev-zero.json` next to the telemetry CSV, so it survives restarts. It belongs to one sensor type and one set of `station.toml` elevation settings: change either and the dashboard asks for a new zero.
+   - Every re-zero is also logged in that file with the box air temperature, which is the data for a temperature fit later on.
+   - With an ADXL345, the inclinometer pairs in step 3 are optional: the re-zero sets the offset, and the scale is close to right because the angle comes from the ratio between axes. Add pairs at a few angles if you want to check or correct the scale.
 
 The dashboard dial runs from `elev_min_deg` to `elev_max_deg` (default −2° to 22°).
 
 **The BME280:** put it anywhere in the box, away from the buck converter and the Nano. A BMP280 breakout (sold as BME280 more often than you'd think) works too, but has no humidity sensor; the tower says which it found (`I:BMP280 ok (no humidity)`). The tower sends the chip's calibration constants after boot and every 5 minutes, so after a station restart the box air readings may take up to 5 minutes to appear.
 
-**Firmware settings** (`config.h`): `TILT_ENABLE` and `ENV_ENABLE` (both on by default; a missing sensor costs one short packet every 30 s), and the live-mode settings `LIVE_PERIOD_MS` (200), `LIVE_HOLD_MS` (3000) and `LIVE_THRESHOLD` (350 counts, about 0.08°). Raise `LIVE_THRESHOLD` if wind sway keeps starting live mode. **Host settings** (`station.toml`): `elev_axis`, `elev_cal`, `elev_tc_deg_per_c`, `elev_t_ref_c`, `elev_min_deg`, `elev_max_deg`, `env_rh_warn`, `env_dew_margin_c` and `env_altitude_m` (above 0 adds sea-level pressure); see `station.example.toml`.
+**Firmware settings** (`config.h`): `TILT_ENABLE` and `ENV_ENABLE` (both on by default; a missing sensor costs one short packet every 30 s), and the live-mode settings `LIVE_PERIOD_MS` (200), `LIVE_HOLD_MS` (3000) and `LIVE_THRESHOLD` (350 counts, about 0.08°; `LIVE_THRESHOLD_345` is 1500, about 0.34°, for the noisier ADXL345). Raise them if wind sway keeps starting live mode. **Host settings** (`station.toml`): `elev_axis`, `elev_cal`, `elev_tc_deg_per_c`, `elev_t_ref_c`, `elev_stop_deg`, `elev_rezero_max_deg`, `elev_zero_file`, `elev_min_deg`, `elev_max_deg`, `env_rh_warn`, `env_dew_margin_c` and `env_altitude_m` (above 0 adds sea-level pressure); see `station.example.toml`.
 
 ### Box air in both boxes
 

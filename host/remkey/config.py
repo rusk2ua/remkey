@@ -52,6 +52,9 @@ class StationConfig:
     elev_cal: list = field(default_factory=list)       # [[raw_deg, inclinometer_deg], ...]
     elev_tc_deg_per_c: float = 0.0   # temperature coefficient (python -m remkey.elevfit)
     elev_t_ref_c: float = 25.0       # sensor temperature the coefficient is referred to
+    elev_stop_deg: float = 0.0       # elevation of the dish's fixed stop (the re-zero point)
+    elev_rezero_max_deg: float = 3.0  # refuse a re-zero that moves the reading more than this
+    elev_zero_file: str = ""         # "" = elev-zero.json next to tlm_csv
     elev_min_deg: float = -2.0       # dashboard dial range
     elev_max_deg: float = 22.0
     env_rh_warn: float = 85.0        # box relative humidity alert, %; 0 = off

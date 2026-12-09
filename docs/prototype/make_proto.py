@@ -526,7 +526,7 @@ def tower_board():
 
 
 # ---------------------------------------------------------------------------
-# Tower sensor board: dish elevation (ADXL355) and box environment (BME280), for a
+# Tower sensor board: dish elevation (ADXL345 or ADXL355) and box environment (BME280), for a
 # RK-302 Rev A board. Same BSS138 4-channel module as on the RK-302: channel 1 SDA,
 # channel 2 SCL. The 3.3 V side carries the two sensor headers; the 5 V side goes to
 # the Nano's A4/A5. Rows 6-7 hold the module's unused channels 3 and 4.
@@ -543,7 +543,7 @@ SHIFTER = (("LV1", "HV1"), ("LV2", "HV2"), ("LV", "HV"), ("GND", "GND"), ("LV3",
 def tower_sensor_board():
     d = Drawing("Tower sensor board (dish elevation + box environment) for a RK-302 Rev A",
                 "Same BSS138 4-channel shifter as on the RK-302: channel 1 = SDA, channel 2 = SCL. "
-                "ADXL355 plate and BME280 on 4-wire leads; five wires to the Rev A board.",
+                "Elevation sensor (on the dish frame) and BME280 on 4-wire leads; five wires to the Rev A board.",
                 width=1700)
     d.board()
     nc = Netcheck()
@@ -566,12 +566,10 @@ def tower_sensor_board():
         d.pin(f"F{r}", "", "#0d3")
         x, y = d.xy(f"E{r}")
         d.el.append(f'<text x="{x}" y="{y + 4}" class="tiny" fill="#fff" text-anchor="middle">{lv}|{hv}</text>')
-    d.el.append(f'<text x="{(x0 + x1) / 2}" y="{y1 + 30}" class="tiny" fill="#fff" text-anchor="middle">'
-                'BSS138 4ch (ch 3, 4 unused)</text>')
 
-    # sensor headers on the 3.3 V side: B2-B5 = ADXL355 plate, C2-C5 = BME280 (SDA, SCL, 3V3, GND)
+    # sensor headers on the 3.3 V side: B2-B5 = elevation sensor, C2-C5 = BME280 (SDA, SCL, 3V3, GND)
     order = ("SDA", "SCL", "3V3", "GND")
-    for col, who, color in (("B", "ADXL355", "#6a1b9a"), ("C", "BME280", "#00838f")):
+    for col, who, color in (("B", "ADXL345/355", "#6a1b9a"), ("C", "BME280", "#00838f")):
         for i, n in enumerate(order):
             h = f"{col}{i + 2}"
             nc.use(h, net(h), f"{who} {n}")
@@ -580,11 +578,14 @@ def tower_sensor_board():
         x, y = d.xy(f"A{r}")
         d.el.append(f'<text x="{x - 48}" y="{y + 5}" class="sm" fill="#222" text-anchor="end">row {r}: {n}</text>')
     xb, yb = d.xy("A17")
-    for i, (txt, color) in enumerate((("purple, B2-B5: ADXL355 plate lead", "#6a1b9a"),
-                                      ("teal, C2-C5: BME280 lead", "#00838f"),
+    for i, (txt, color) in enumerate((("green, D2-F7: BSS138 4-channel shifter (ch 3, 4 unused)", "#0b5d3b"),
+                                      ("purple, B2-B5: lead from the elevation sensor on the dish frame",
+                                       "#6a1b9a"),
+                                      ("   (ADXL345 or ADXL355, on its own plate)", "#6a1b9a"),
+                                      ("teal, C2-C5: BME280 lead (sensor inside the box)", "#00838f"),
                                       ("each top to bottom: SDA, SCL, 3V3, GND", "#222"))):
         d.el.append(f'<text x="{xb - 40}" y="{yb + 80 + i * 20}" class="sm" fill="{color}">{txt}</text>')
-    d.min_h = yb + 150
+    d.min_h = yb + 210
 
     # +3.3 V from the Rev A board's regulator, into row 4 left (left edge, straight in)
     nc.use("A4", net("A4"), "3V3 in")
@@ -605,7 +606,7 @@ def tower_sensor_board():
             "",
             "3.3 V side (left half):",
             "  row 2 SDA, row 3 SCL, row 4 +3.3 V, row 5 GND.",
-            "  ADXL355 plate lead in B2-B5, BME280 lead in C2-C5",
+            "  Elevation sensor lead in B2-B5, BME280 lead in C2-C5",
             "  (SDA, SCL, 3V3, GND from the top). +3.3 V in at A4.",
             "  Column E sits under the module: leave it empty.",
             "",
@@ -623,6 +624,9 @@ def tower_sensor_board():
             "  rows 2 and 3 left idle at 3.3 V, right at 5 V.",
             "",
             "Sensor straps (on the breakouts, for I2C):",
+            "  ADXL345 (GY-291): CS to 3.3 V (I2C mode), SDO to GND",
+            "    (0x53; to 3.3 V for 0x1D), INT1/INT2 open.",
+            "    X or Y arrow along the boresight, not Z.",
             "  ADXL355: CS/SCL = SCL, MOSI/SDA = SDA, SCLK/VSSIO to GND,",
             "    MISO/ASEL to GND (address 0x1D; to 3.3 V for 0x53).",
             "    VSUPPLY and VDDIO to 3.3 V. Confirm against your",

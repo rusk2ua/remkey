@@ -165,7 +165,7 @@ box's link loss stays near zero overnight.
 - [ ] Optional top-box INA226 (`PWR_ENABLE 1`): R100 removed, shunt wired and insulated, tower prints `I:INA226 ok`, readings match a DMM
 - [ ] With the supply box running too: its `$RS` packets follow each tower `$RT` (`tlmview`), no extra loss on either link
 - [ ] Elevation and box air sensors (remtlm 0.7.0; Rev A: the sensor board in `docs/prototype`): with nothing plugged in, row 4 of the sensor board reads 3.3 V left / 5 V right
-- [ ] Tower prints `I:ADXL355 ok` and `I:BME280 ok` (not `BMP280`, which has no humidity); `tlmview` shows `elevation raw` at about 1.000 g and `box air` lines
+- [ ] Tower prints `I:ADXL345 ok` (or `I:ADXL355 ok`) and `I:BME280 ok` (not `BMP280`, which has no humidity); `tlmview` shows `elevation raw` at about 1.000 g and `box air` lines
 - [ ] Tilt the sensor plate by hand: `MOVING` appears within 0.4 s, `$RA` every 200 ms, and stops about 3 s after it's still; the supply box's `$RS` keeps arriving meanwhile
 - [ ] Dashboard: the dial follows the plate smoothly; the "moving" badge lights
 
@@ -220,7 +220,8 @@ MKU's replies, with near-zero packet loss on the bench.
 - [ ] With the top INA226, Ctrl-V: top voltage at receive current ________ V at ________ A; measured cable drop ________ V
 - [ ] With the top INA226, after some transmitting: cable loop resistance ________ mΩ (#10 ≈ 200, #12 ≈ 318)
 - [ ] Lowest tower voltage on transmit stays above 12.0 V (MKU rating): lowest seen ________ V (estimated from the table without a top INA226)
-- [ ] ADXL355 plate bolted to the dish frame (its own stiff plate); BME280 in the box away from the buck
+- [ ] Elevation sensor (ADXL345 on hand; ADXL355 optional later) on its own stiff plate, bolted to the dish frame, X or Y arrow along the boresight; BME280 in the box away from the buck
+- [ ] ADXL345: dish on the 0° stop, still for 30 s, then **Re-zero** on the dashboard; repeat every few weeks or after a big weather change
 - [ ] Alerts tested: unplug a probe, interrupt the 10 MHz reference, power-cycle the tower Nano, unplug an INA226, unplug the elevation sensor lead
 
 **Done when:** the link holds overnight with negligible loss, and alerts fire correctly.

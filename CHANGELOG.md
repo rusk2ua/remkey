@@ -3,6 +3,35 @@
 Versions are per component: the Python host package (`host/`), the remkey keyer
 firmware and the remtlm telemetry firmware each carry their own version.
 
+
+## 2026-12-08 (remtlm 0.9.0, host 0.14.0)
+
+### remtlm 0.9.0 (tower; the base and supply box don't need it)
+- The dish elevation sensor can be an **ADXL345** (GY-291 boards) as well as an
+  ADXL355. The tower tells them apart by chip ID at either address (0x1D or 0x53),
+  sets the ADXL345 up for full resolution at +-2 g and a 25 Hz output rate, and scales
+  its readings x1000 to the ADXL355's counts, so the host's math is the same for both.
+  `$RA` says which chip it is in its ok field (1 = ADXL355, 2 = ADXL345, which has no
+  temperature, so t_raw is 0). Older hosts read ok=2 as "answering".
+- Movement detection uses `LIVE_THRESHOLD_345` (1500 counts, about 0.34 deg) for the
+  noisier ADXL345, so sensor noise alone doesn't start live mode.
+- Boot and status lines name the chip: `I:ADXL345 ok`, `I:ADXL345 not answering`,
+  `I:dish sensor (ADXL355/ADXL345) not found`.
+
+### Host 0.14.0
+- **Re-zero on the dish's stop** (dashboard button in the elevation card). With the
+  dish resting on its fixed stop, the station averages the last 30 s of still readings
+  and from then on adds the offset that makes them read `elev_stop_deg` (0). This is
+  how the ADXL345's temperature drift (a few degrees over a year) is taken out. Refused
+  while the dish moves, with fewer than 3 still readings, with more than 0.5 deg of
+  spread (wind), or more than `elev_rezero_max_deg` (3 deg; 20 for the first zero)
+  from the stop. Kept in `elev-zero.json` next to the telemetry CSV, with a history of
+  every re-zero and the box air temperature at the time; it applies only to the sensor
+  type and `station.toml` elevation settings it was taken with.
+- The dashboard, alerts, cloud summary and `tlmview` name the sensor and leave out the
+  temperature for an ADXL345; `elev_tc_deg_per_c` is not applied to it.
+- New settings: `elev_stop_deg`, `elev_rezero_max_deg`, `elev_zero_file`.
+
 ## 2026-12-05 (host 0.13.2)
 
 ### Host 0.13.2

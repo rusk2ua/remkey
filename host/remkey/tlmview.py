@@ -79,13 +79,14 @@ def main(argv: list[str] | None = None) -> int:
             if isinstance(p, TiltPacket):
                 now = time.strftime("%H:%M:%S")
                 if not p.ok:
-                    print(f"{now}        elevation sensor (ADXL355) NOT FOUND")
+                    print(f"{now}        elevation sensor (ADXL355/ADXL345) NOT FOUND")
                     continue
                 raw = elev.raw(p.x, p.y, p.z)
-                t = adxl_temp_c(p.t_raw)
+                t = adxl_temp_c(p.t_raw) if p.chip == "ADXL355" else None
                 g = (p.x * p.x + p.y * p.y + p.z * p.z) ** 0.5 / 256000
                 cal = f"{elev.degrees(raw, t):7.3f} deg" if elev.calibrated else "  (no elev_cal)"
-                print(f"{now}        elevation raw {raw:8.4f} deg  {cal}  sensor {t:5.1f} C  {g:.3f} g"
+                tt = f"{t:5.1f} C" if t is not None else "(no temp)"
+                print(f"{now}        elevation raw {raw:8.4f} deg  {cal}  {p.chip} {tt}  {g:.3f} g"
                       + ("  MOVING" if p.moving else ""))
                 continue
             if isinstance(p, EnvCalPacket):
