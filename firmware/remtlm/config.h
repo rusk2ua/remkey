@@ -26,6 +26,9 @@
 // top of the US 902-928 MHz band, ~24 MHz clear of 902-903 weak-signal work.
 // ---------------------------------------------------------------------------
 #define LORA_CHANNEL     77
+#define LORA_CFG_TRIES    5        // configuration read/write attempts at boot
+#define LORA_CFG_RETRY_MS 300      // between attempts
+#define LORA_CFG_LATER_MS 30000UL  // base: try again this often if all attempts failed
 #define LORA_ADDH        0x00
 #define LORA_ADDL        0x00
 #define LORA_AIR_RATE    AIR_DATA_RATE_100_96   // 9.6 kbps: plenty of margin at 200 ft

@@ -38,6 +38,7 @@ struct SimState {
 extern SimState sim;
 
 inline uint32_t millis() { return sim.now; }
+inline void delay(unsigned long ms) { sim.now += ms; }
 inline void pinMode(int, int) {}
 inline int digitalRead(int p) { return sim.pinIn[p]; }
 void digitalWrite(int p, int v);

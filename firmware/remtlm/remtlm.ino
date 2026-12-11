@@ -64,7 +64,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "0.9.0"
+#define FW_VERSION "0.9.1"
 
 SoftwareSerial loraSerial(PIN_E220_TXD, PIN_E220_RXD);   // (rx, tx) from the Nano's side
 LoRa_E220 e220(&loraSerial, PIN_E220_AUX, PIN_E220_M0, PIN_E220_M1);
@@ -72,12 +72,20 @@ LoRa_E220 e220(&loraSerial, PIN_E220_AUX, PIN_E220_M0, PIN_E220_M1);
 // ---------------------------------------------------------------------------
 // LoRa module configuration (all roles)
 // ---------------------------------------------------------------------------
-static bool configureLora() {
+// A packet arriving while the Nano boots can still be coming out of the module
+// when it switches to configuration mode; its last bytes then land in front of the
+// configuration reply ("Save mode returned not recognized"). So: drop whatever is
+// waiting, and try a few times before reporting an error.
+static bool configureLoraOnce(bool report) {
+  while (loraSerial.available()) loraSerial.read();
   ResponseStructContainer c = e220.getConfiguration();
   if (c.status.code != E220_SUCCESS) {
-    Serial.print(F("C:ERR read config: "));
-    Serial.println(c.status.getResponseDescription());
+    if (report) {
+      Serial.print(F("C:ERR read config: "));
+      Serial.println(c.status.getResponseDescription());
+    }
     c.close();
+    e220.setMode(MODE_0_NORMAL);
     return false;
   }
   Configuration cfg = *(Configuration *)c.data;
@@ -120,8 +128,11 @@ static bool configureLora() {
   if (!same) {
     ResponseStatus rs = e220.setConfiguration(want, WRITE_CFG_PWR_DWN_SAVE);
     if (rs.code != E220_SUCCESS) {
-      Serial.print(F("C:ERR write config: "));
-      Serial.println(rs.getResponseDescription());
+      if (report) {
+        Serial.print(F("C:ERR write config: "));
+        Serial.println(rs.getResponseDescription());
+      }
+      e220.setMode(MODE_0_NORMAL);
       return false;
     }
     Serial.println(F("C:written"));
@@ -132,6 +143,14 @@ static bool configureLora() {
   Serial.println(850125UL + 1000UL * LORA_CHANNEL);
   e220.setMode(MODE_0_NORMAL);
   return true;
+}
+
+static bool configureLora() {
+  for (uint8_t i = 0; i < LORA_CFG_TRIES; i++) {
+    if (configureLoraOnce(i == LORA_CFG_TRIES - 1)) return true;
+    delay(LORA_CFG_RETRY_MS);
+  }
+  return false;   // the module keeps its saved configuration; the base tries again later
 }
 
 static void printVersion() {
@@ -1147,6 +1166,14 @@ void loop() {
   if (ln) {
     Serial.println(ln);
     digitalWrite(PIN_LED, !digitalRead(PIN_LED));
+  }
+  // Configuration failed at boot: keep trying, between packets. The module still
+  // receives with its saved configuration meanwhile; only the noise floor waits.
+  static uint32_t cfgRetry = 0;
+  if (!loraOk && (int32_t)(now - cfgRetry) >= 0 && rxLen == 0 && now - rxLastByte >= NOISE_QUIET_MS) {
+    cfgRetry = now + LORA_CFG_LATER_MS;
+    if (cfgRetry == 0) cfgRetry = 1;
+    loraOk = configureLora();
   }
   if (rxRssiNew) {           // R:tower,-87 or R:psu,-92
     rxRssiNew = false;

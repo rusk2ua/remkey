@@ -20,7 +20,9 @@ struct Configuration {
 
 struct ResponseStatus {
   int code = E220_SUCCESS;
-  const char *getResponseDescription() const { return "ok"; }
+  const char *getResponseDescription() const {
+    return code == E220_SUCCESS ? "ok" : "Save mode returned not recognized!";
+  }
 };
 
 struct ResponseStructContainer {
@@ -33,10 +35,18 @@ class LoRa_E220 {
  public:
   Configuration cfg;
   int writes = 0;
+  int readFails = 0;    // the next n configuration reads fail (a packet in the way)
+  int reads = 0;
   LoRa_E220(SoftwareSerial *, int, int, int) {}
   bool begin() { return true; }
   ResponseStructContainer getConfiguration() {
     ResponseStructContainer c;
+    reads++;
+    if (readFails > 0) {
+      readFails--;
+      c.status.code = 99;
+      return c;
+    }
     c.data = &cfg;
     return c;
   }

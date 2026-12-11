@@ -187,10 +187,14 @@ class TelemetryHub:
                 if line.startswith("V:"):
                     self.base_version = line[2:].strip()
                 else:
+                    was_bad = self.base_config is not None and not self.base_config_ok
                     self.base_config = line[2:].strip()
-                    self.base_config_ok = self.base_config.startswith("ok")
+                    self.base_config_ok = self.base_config.startswith(("ok", "written"))
                     if not self.base_config_ok:
-                        self._alert("warn", f"shack receiver: E220 {self.base_config}")
+                        self._alert("warn", f"shack receiver: E220 {self.base_config}"
+                                            " (it keeps receiving; retrying every 30 s)")
+                    elif was_bad:
+                        self._alert("info", "shack receiver: E220 configuration read on a retry")
             elif line.startswith("E:"):
                 log.warning("telemetry base: %s", line)
             return

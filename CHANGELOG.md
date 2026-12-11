@@ -4,6 +4,22 @@ Versions are per component: the Python host package (`host/`), the remkey keyer
 firmware and the remtlm telemetry firmware each carry their own version.
 
 
+
+## 2026-12-11 (remtlm 0.9.1, host 0.14.1)
+
+### remtlm 0.9.1 (all roles; the base is the one that needs it)
+- Fix: at boot the Nano reads the E220's configuration. If a packet from the tower or
+  the supply box was still coming out of the module at that moment, its last bytes
+  landed in front of the reply and the read failed (`C:ERR read config: Save mode
+  returned not recognized!`). The base then never polled the noise floor until its
+  next reset. Now each role drops whatever is waiting, tries up to 5 times 300 ms
+  apart, and reports an error only if all fail; the base then tries again every 30 s
+  between packets. The module keeps receiving on its saved configuration throughout.
+
+### Host 0.14.1
+- A later `C:ok` after a `C:ERR` is logged as recovered. `C:written` (the first boot
+  on a new module) is no longer reported as an E220 error.
+
 ## 2026-12-08 (remtlm 0.9.0, host 0.14.0)
 
 ### remtlm 0.9.0 (tower; the base and supply box don't need it)

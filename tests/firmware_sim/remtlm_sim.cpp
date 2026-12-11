@@ -676,7 +676,40 @@ static void testBase() {
 }
 #endif
 
+// LoRa configuration at boot (0.9.1): a packet in the way of the configuration
+// reply fails a read; the firmware tries LORA_CFG_TRIES times before reporting, and
+// the base keeps trying every LORA_CFG_LATER_MS after that.
+static void testLoraConfigRetry() {
+  std::printf("LoRa configuration retry\n");
+  e220.reads = 0;
+  e220.readFails = 2;
+  Serial.out.clear();
+  boot();
+  CHECK(Serial.out.find("C:ok") != std::string::npos && Serial.out.find("C:ERR") == std::string::npos,
+        "two failed reads, then ok, no error shown: %s", Serial.out.c_str());
+  CHECK(e220.reads == 3, "reads: %d", e220.reads);
+#if REMTLM_ROLE == ROLE_BASE
+  e220.readFails = 1000;
+  Serial.out.clear();
+  boot();
+  size_t first = Serial.out.find("C:ERR read config: Save mode returned not recognized!");
+  CHECK(first != std::string::npos && Serial.out.find("C:ERR", first + 1) == std::string::npos,
+        "one error line after %d tries: %s", LORA_CFG_TRIES, Serial.out.c_str());
+  CHECK(Serial.out.find("C:ok") == std::string::npos, "no ok yet");
+  e220.readFails = 0;
+  Serial.out.clear();
+  run(LORA_CFG_LATER_MS + 2000);
+  CHECK(Serial.out.find("C:ok") != std::string::npos, "the base tried again and succeeded: %s", Serial.out.c_str());
+  Serial.out.clear();
+  run(LORA_CFG_LATER_MS + 2000);
+  CHECK(Serial.out.find("C:") == std::string::npos, "and doesn't keep reconfiguring once ok");
+#endif
+  e220.readFails = 0;
+  loraSerial.out.clear();      // noise-floor polls from the long runs above
+}
+
 int main() {
+  testLoraConfigRetry();
 #if REMTLM_ROLE == ROLE_PSU
   testPsu();
 #if ENV_ENABLE
