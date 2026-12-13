@@ -377,7 +377,7 @@ class TelemetryHub:
         if self.on_elev:
             self.on_elev(self.elev_message())
 
-    SMOOTH_STEP_DEG = 0.5      # a still reading this far from the average starts it over
+    SMOOTH_STEP_DEG = 0.2      # a still reading this far from the average starts it over
     REZERO_WINDOW_S = 30.0
     REZERO_MIN_READINGS = 3
     REZERO_MAX_SPREAD_DEG = 0.5

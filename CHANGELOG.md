@@ -8,22 +8,28 @@ firmware and the remtlm telemetry firmware each carry their own version.
 ## 2026-12-13 (host 0.14.3, remtlm 0.9.2)
 
 ### remtlm 0.9.2 (tower only)
-- **Steadier "moving" for the dish elevation.** On a still shelf, an ADXL345's noise
-  (one count is about 0.2° near level) crossed the old test, "an axis changed by more than
-  the threshold between two 200 ms averages", every few seconds, and each false "moving"
-  sent live packets with the noisy 200 ms readings. Now an axis must differ from the
-  average one second earlier by more than the threshold, on three 200 ms checks in a row
-  (`LIVE_BASE_TICKS` 5, `LIVE_CONFIRM` 3). The actuator drives one way and passes that
-  within about 0.6 s; noise and wind sway go back and forth and rarely do. Once live, one
-  check over the threshold keeps it live. `LIVE_THRESHOLD_345` is now 2200 counts over
-  the second (about 0.5°/s); `LIVE_THRESHOLD` (ADXL355) stays 350.
+- **Steadier, more sensitive "moving" for the dish elevation.** On a still shelf, an
+  ADXL345's noise (one count is about 0.2° near level) crossed the old test, "an axis
+  changed by more than the threshold between two 200 ms averages", every few seconds,
+  and each false "moving" sent live packets with the noisy 200 ms readings. Yet a slow
+  move, for peaking a signal, could stay under it. Now the mean of the last two seconds
+  of 200 ms averages is compared with the mean of the two seconds before
+  (`LIVE_BASE_TICKS` 10), on any axis, and two checks in a row over the threshold
+  (`LIVE_CONFIRM` 2) start live mode. Noise and wind sway faster than about two seconds
+  average out; a steady move doesn't. `LIVE_THRESHOLD_345` is now 900 counts, a net 0.2°
+  between the two means, which a 0.1°/s move reaches in about 4 s (0.5°/s in about
+  1.5 s, 1°/s in about 1 s). `LIVE_THRESHOLD` (ADXL355) stays 350. Live mode ends
+  `LIVE_HOLD_MS` plus up to about 2 s after the dish stops. The ring of averages is kept
+  in 16-count steps (int16) to save RAM.
 - No packet change: base and supply box don't need reflashing for this.
-- Built in CI only; not yet on the tower.
+- Firmware simulation: new tests that ±2-count jitter and a ±3-count 1.25 Hz sway
+  don't start live mode (0.9.1 failed the first), and that a 0.1°/s move with noise
+  does (about 4.2 s). Built in CI; not yet on the tower.
 
 ### Host 0.14.3
 - **Smoother elevation on the dashboard, shown to 0.1°.** While the dish is still, the
   dial shows the mean of the last `elev_smooth_s` (10 s, new in station.toml; 0 = off) of
-  readings. A still reading more than 0.5° from that mean starts it over, so a real move
+  readings. A still reading more than 0.2° from that mean starts it over, so a real move
   never lags. While the dish moves, the dial follows each live reading. The raw angle row
   shows 0.01°. The elevation chart shows what the dial shows; the Zero and the CSV use
   the readings as received.
