@@ -106,6 +106,16 @@ v_min_alert = 12.0
 v_max_alert = 14.3
 i_max_alert = 0.0      # peak current above this
 i_min_alert = 0.0      # average current below this (something in the box lost power)
+i_max_alert_packets = 2   # readings in a row over i_max_alert before it alerts (one RF spike doesn't)
+
+# RF filter for the supply box (host 0.14.2). Strong RF near the box (an HF antenna
+# above it, at high power) gets rectified in the INA226's inputs: it then reads a
+# current that isn't there, often negative, with a perfectly good checksum. A reading
+# with current below rf_i_floor (A) or a voltage swing within one interval wider than
+# rf_v_spread (V) is dropped: no chart point, no min/max, no alert, and the dashboard
+# holds the last good reading. The CSV still logs it as received. 0 turns a check off.
+rf_i_floor = -0.1
+rf_v_spread = 1.0
 
 # ---------------------------------------------------------------------------
 # Dish elevation (ADXL355, or from 0.9.0 an ADXL345, on the dish) and tower box air

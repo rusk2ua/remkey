@@ -5,6 +5,28 @@ firmware and the remtlm telemetry firmware each carry their own version.
 
 
 
+## 2026-12-12 (host 0.14.2)
+
+### Host 0.14.2
+- **RF filter for the supply box.** Transmitting 1500 W on 28 MHz with the antenna about
+  30 ft above the supply box made the current read erratically, sometimes negative. The
+  RF is rectified in the INA226's shunt inputs, so the chip measures an offset that isn't
+  there and the `$RS` carries it with a valid checksum. The station now drops a `$RS`
+  whose current dips below `rf_i_floor` (-0.1 A) or whose voltage swings more than
+  `rf_v_spread` (1.0 V) within one interval: no chart point, no min/max, no alert, and the
+  client and dashboard hold the last good V and I (with the packet's own box temperature).
+  The CSV still logs every reading as received. The dashboard's supply card counts the
+  dropped readings ("RF-rejected readings"), the log notes them once a minute, and history
+  reloaded from the CSV after a restart skips them too. `0` turns either check off.
+- Negative current for 15 readings in a row raises one alert: steady RF pickup, or the
+  shunt's sense leads reversed. It clears on the next good reading.
+- `i_max_alert` needs `i_max_alert_packets` (2) readings in a row over the limit, so one
+  wild peak no longer raises "tower current HIGH". Applies to both INA226s.
+- `remkey.powerstats` leaves RF-dropped supply-box rows out of its ranges and suggested
+  limits, and says how many it left out.
+- Tested with the host test suite (new tests/test_rf_filter.py), not yet on the station.
+  The real fix is in the hardware: ferrites and an RC filter at the INA226 inputs.
+
 ## 2026-12-11 (remtlm 0.9.1, host 0.14.1)
 
 ### remtlm 0.9.1 (all roles; the base is the one that needs it)

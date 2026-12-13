@@ -83,6 +83,7 @@ class History:
         self.env: deque[tuple] = deque()        # tower box air
         self.env_psu: deque[tuple] = deque()    # supply box air
         self.pa_unit = "W"                      # "mV" when the PA power isn't calibrated
+        self.supply_suspect = None              # callable(v_min, v_max, i_min): RF check for seeded rows
 
     def _add(self, buf: deque, row: tuple) -> None:
         if buf and row[0] < buf[-1][0]:         # clock stepped back: keep order anyway
@@ -198,8 +199,11 @@ class History:
             added = 1
         at = (r.get("supply_at") or "").strip()
         if at == "base":
-            self._add(self.supply, (t, num("v_avg"), num("v_min"), num("v_max"),
-                                    num("i_avg"), num("i_max"), num("box_temp_c")))
+            if self.supply_suspect and self.supply_suspect(num("v_min"), num("v_max"), num("i_min")):
+                self._add(self.supply, (t, None, None, None, None, None, num("box_temp_c")))
+            else:
+                self._add(self.supply, (t, num("v_avg"), num("v_min"), num("v_max"),
+                                        num("i_avg"), num("i_max"), num("box_temp_c")))
             top_v = num("top_v_avg")
             if top_v is not None:
                 self._add(self.top, (t, top_v, top_v))
@@ -532,6 +536,7 @@ class Dashboard:
             log.info("dashboard: alert list cleared (from %s)", peer)
         elif action == "reset_stats":
             hub.extremes.reset()
+            hub.rf_count = 0
             for st in (hub.stats, hub.box_stats):
                 st.received = st.lost = st.resets = 0
                 st.recent.clear()
@@ -585,7 +590,7 @@ def build_state(svc, public: bool = False) -> dict:
         "age_s": round(now - hub.base_time, 1) if hub.base_time else None,
     }
     st["signal"] = hub.signal.snapshot()
-    box = hub.box
+    box = hub.box_shown
     st["supply"] = None if box is None else {
         "ok": box.ok, "v_avg": box.v_avg, "v_min": box.v_min, "v_max": box.v_max,
         "i_avg": box.i_avg, "i_min": box.i_min, "i_max": box.i_max,
@@ -594,6 +599,9 @@ def build_state(svc, public: bool = False) -> dict:
         "loss_pct": round(hub.box_stats.loss_pct_5min(), 1),
         "received": hub.box_stats.received, "lost": hub.box_stats.lost,
         "resets": hub.box_stats.resets,
+        "rf_dropped": hub.rf_count,
+        "rf_last_age_s": round(now - hub.rf_last, 1) if hub.rf_count else None,
+        "rf_now": hub.box is not hub.box_shown,
     }
     top = hub.pwr
     st["top_supply"] = None if top is None else {

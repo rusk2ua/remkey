@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import logging
 import math
 import sys
@@ -46,9 +47,12 @@ from .telemetry import (
     gauge_match,
     parse_any,
     parse_signal,
+    rf_suspect,
 )
 
 log = logging.getLogger("remkey.station")
+
+RF_NEG_RUN = 15      # supply readings in a row with negative current (~30 s idle) before an alert
 
 
 class Session:
@@ -97,8 +101,15 @@ class TelemetryHub:
         self.temp_names = [str(names[0]), str(names[1])]
         self.pwr: PowerPacket | None = None          # latest top-box $RP, scaled
         self.pwr_time = 0.0
-        self.box: PowerPacket | None = None          # latest supply-box $RS, scaled
+        self.box: PowerPacket | None = None          # latest supply-box $RS, scaled (as received)
+        self.box_shown: PowerPacket | None = None    # what the dashboard and client show (RF-filtered)
+        self.box_good: PowerPacket | None = None     # latest $RS that passed the RF check
         self.box_time = 0.0
+        self.rf_count = 0                            # $RS readings dropped as RF pickup
+        self.rf_last = 0.0                           # time of the latest one
+        self.rf_run = 0                              # in a row, for the steady-negative alert
+        self._rf_logged = 0.0
+        self._imax_over = 0                          # readings in a row over i_max_alert
         self.box_stats = LinkStats()
         self.box_stale = True
         self.box_hot = False
@@ -143,6 +154,8 @@ class TelemetryHub:
         self.extremes = Extremes()
         self.history = History(cfg.dash_history_h)
         self.history.pa_unit = "W" if self.pa_cal else "mV"
+        self.history.supply_suspect = lambda vmin, vmax, imin: rf_suspect(
+            vmin, vmax, imin, cfg.rf_i_floor, cfg.rf_v_spread)
         if cfg.dash_port and cfg.tlm_csv:
             try:
                 n = self.history.seed_from_csv(cfg.tlm_csv)
@@ -254,7 +267,9 @@ class TelemetryHub:
     def _context(self) -> str:
         """Supply current and PA heatsink, for alert messages."""
         bits = []
-        box = self.box if (self.box is not None and not self.box_stale and self.box.ok) else None
+        box = self.box_shown
+        if box is None or self.box_stale or not box.ok:
+            box = None
         if box is not None:
             bits.append(f"supply {box.i_avg:.2f} A")
         elif self.pwr is not None and self.pwr.ok:
@@ -513,11 +528,23 @@ class TelemetryHub:
     def _on_box(self, p: PowerPacket) -> None:
         cfg = self.cfg
         self.box_stats.update(p)
-        self.box = p
+        self.box = p                                 # the CSV keeps what the INA226 said
         self.box_time = time.time()
-        self.history.add_supply(self.box_time, p)
+        why = rf_suspect(p.v_min, p.v_max, p.i_min, cfg.rf_i_floor, cfg.rf_v_spread) if p.ok else None
+        self._rf_check(p, why)
+        suspect = why is not None
+        if suspect:
+            # show the last good V and I with this packet's own temperature and uptime
+            base = self.box_good or p
+            self.box_shown = dataclasses.replace(base, seq=p.seq, temp_c=p.temp_c, uptime_s=p.uptime_s)
+            self.history.add_supply(self.box_time, dataclasses.replace(p, ok=False))   # a gap
+        else:
+            self.box_shown = p
+            if p.ok:
+                self.box_good = p
+            self.history.add_supply(self.box_time, p)
         self.extremes.add("box_temp", p.temp_c)
-        if p.ok:
+        if p.ok and not suspect:
             self.extremes.add("v", p.v_min, p.v_max)
             self.extremes.add("i", p.i_min, p.i_max)
         if self.box_stale:
@@ -535,11 +562,37 @@ class TelemetryHub:
                    "tower-base supply monitor answering again")
         if self.stale:                               # no tower rows to ride on: log on our own
             self._csv(None, None, None, p, None, self._dish_csv())
-        if not p.ok:
+        if not p.ok or suspect:
+            if suspect:
+                self.notify(self.power_message())
             return
         self._voltage_alerts(p, "supply at tower base", "base")
         self._current_alerts(p)
         self.notify(self.power_message())
+
+    def _rf_check(self, p: PowerPacket, why: str | None) -> None:
+        """Count and log supply readings dropped as RF pickup. A long run of negative
+        current is either steady RF or a shunt wired backwards, so that gets an alert."""
+        if why is None:
+            if p.ok:
+                self.rf_run = 0
+                self._flag("rf:neg", False, "", "tower-base supply current reading normally again")
+            return
+        now = self.box_time
+        self.rf_count += 1
+        self.rf_last = now
+        if why.startswith("current"):
+            self.rf_run += 1
+        if now - self._rf_logged >= 60.0:
+            self._rf_logged = now
+            log.info("telemetry: supply reading dropped as RF pickup (%s; V %.2f-%.2f, "
+                     "I %.2f/%.2f/%.2f A); %d dropped since start",
+                     why, p.v_min, p.v_max, p.i_min, p.i_avg, p.i_max, self.rf_count)
+        if self.rf_run >= RF_NEG_RUN:
+            self._flag("rf:neg", True,
+                       f"tower-base supply current negative for {self.rf_run} readings in a row "
+                       f"({p.i_avg:.2f} A): steady RF pickup while transmitting, or the shunt sense "
+                       "leads are reversed (IN+ goes to the supply side)", "")
 
     def _voltage_alerts(self, p: PowerPacket, where: str, key: str) -> None:
         cfg = self.cfg
@@ -557,7 +610,11 @@ class TelemetryHub:
         cfg = self.cfg
         if cfg.i_max_alert:
             on = self.pwr_flags.get("imax", False)
-            self._flag("imax", p.i_max > (cfg.i_max_alert * 0.95 if on else cfg.i_max_alert),
+            over = p.i_max > (cfg.i_max_alert * 0.95 if on else cfg.i_max_alert)
+            self._imax_over = self._imax_over + 1 if over else 0
+            if not on:          # one wild peak isn't an overload: wait for a few in a row
+                over = self._imax_over >= max(1, cfg.i_max_alert_packets)
+            self._flag("imax", over,
                        f"tower current HIGH: {p.i_max:.2f} A peak (limit {cfg.i_max_alert:.2f} A)",
                        f"tower current back to {p.i_max:.2f} A peak")
         if cfg.i_min_alert:
@@ -583,15 +640,15 @@ class TelemetryHub:
         base_supply_v from the config; with only the base box it is unknown (None).
         """
         now = time.time()
-        box = self.box if (self.box is not None and not self.box_stale) else None
+        box = self.box_shown if (self.box_shown is not None and not self.box_stale) else None
         top = self.pwr if (self.pwr is not None and now - self.pwr_time <= self.cfg.tlm_stale_s) else None
-        p = box or top or self.box or self.pwr
+        p = box or top or self.box_shown or self.pwr
         if p is None:
             return {"t": "pwr", "ok": False, "none": True}
         at = p.src
         msg = {"t": "pwr", "ok": p.ok, "at": at, "v_avg": p.v_avg, "v_min": p.v_min, "v_max": p.v_max,
                "i_avg": p.i_avg, "i_min": p.i_min, "i_max": p.i_max,
-               "age_s": round(now - (self.box_time if p is self.box else self.pwr_time))}
+               "age_s": round(now - (self.box_time if p is self.box_shown else self.pwr_time))}
         if at == SRC_BASE:
             ok_top = top is not None and top.ok
             msg.update({"base_v": p.v_avg, "top_v": top.v_avg if ok_top else None,

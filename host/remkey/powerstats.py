@@ -21,7 +21,7 @@ import math
 import sys
 
 from .config import load_station
-from .telemetry import CableFit, gauge_match
+from .telemetry import CableFit, gauge_match, rf_suspect
 
 
 def pct(values: list[float], p: float) -> float:
@@ -34,8 +34,10 @@ def pct(values: list[float], p: float) -> float:
     return xs[lo] + (xs[hi] - xs[lo]) * (k - lo)
 
 
-def summarize(rows: list[dict], tx_mv: float) -> dict:
-    rx, tx = [], []
+def summarize(rows: list[dict], tx_mv: float, i_floor: float = -0.1, v_spread: float = 1.0) -> dict:
+    """Split rows into receive and transmit. Supply-box rows that RF pickup corrupted
+    (rf_suspect: negative current, wild voltage swing) are counted and left out."""
+    rx, tx, rf = [], [], 0
     for r in rows:
         try:
             v = {k: float(r[k]) for k in ("v_avg", "v_min", "v_max", "i_avg", "i_min", "i_max")}
@@ -44,10 +46,13 @@ def summarize(rows: list[dict], tx_mv: float) -> dict:
             continue                       # no supply data in this row
         at = r.get("supply_at") or "top"   # older logs: top-box INA226 only
         v["at"] = at
+        if at == "base" and rf_suspect(v["v_min"], v["v_max"], v["i_min"], i_floor, v_spread):
+            rf += 1
+            continue
         top = r.get("top_v_avg") or (r["v_avg"] if at == "top" else "")
         v["top_v"] = float(top) if top else None
         (tx if v["pa"] > tx_mv else rx).append(v)
-    return {"rx": rx, "tx": tx}
+    return {"rx": rx, "tx": tx, "rf": rf}
 
 
 def describe(name: str, data: list[dict], out) -> None:
@@ -91,15 +96,21 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     base_v, one_way_ft = 14.1, 100.0
+    i_floor, v_spread = -0.1, 1.0
     if args.config:
         cfg = load_station(args.config)
         base_v, one_way_ft = cfg.base_supply_v, cfg.cable_one_way_ft
+        i_floor, v_spread = cfg.rf_i_floor, cfg.rf_v_spread
 
     with open(args.csv, newline="", encoding="utf-8") as f:
         rows = [r for r in csv.DictReader(f) if not args.since or r.get("time", "") >= args.since]
-    groups = summarize(rows, args.tx_mv)
+    groups = summarize(rows, args.tx_mv, i_floor, v_spread)
     out = sys.stdout
-    print(f"{len(rows)} rows read; supply at the tower base set to {base_v:.2f} V\n", file=out)
+    print(f"{len(rows)} rows read; supply at the tower base set to {base_v:.2f} V", file=out)
+    if groups["rf"]:
+        print(f"{groups['rf']} supply-box rows left out as RF pickup (negative current or a wild "
+              "voltage swing)", file=out)
+    print(file=out)
     describe("RECEIVE", groups["rx"], out)
     describe("TRANSMIT", groups["tx"], out)
 

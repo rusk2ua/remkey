@@ -378,6 +378,11 @@ function render() {
       [b.temp_name || "Box temperature", b.temp_c === null ? st("off", "no probe") : valSpan(`${num(b.temp_c, 1)} °C`, false, tHot)],
       ["INA226", b.ok ? st("good", "OK") : st("bad", "not answering")],
     ];
+    // readings dropped as RF pickup (negative current, wild voltage swing): the card
+    // holds the last good V and I meanwhile
+    if (b.rf_dropped) rows.push(["RF-rejected readings", b.rf_now
+      ? st("warn", `now (showing the last good reading) · ${b.rf_dropped} since reset`)
+      : `${b.rf_dropped} since reset · last ${ago(b.rf_last_age_s + lag)}`]);
     if (S.top_supply && S.top_supply.ok) {
       rows.push(["Top of tower", `${num(S.top_supply.v_avg)} V`]);
       if (S.drop_v !== null) rows.push(["Cable drop", `${num(S.drop_v)} V`]);

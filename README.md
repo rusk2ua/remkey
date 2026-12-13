@@ -845,6 +845,8 @@ It separates receive and transmit periods using the PA power sense, then prints:
 
 A useful `i_min_alert` (current well below normal) catches something in the box losing power, for example the PA's fuse.
 
+**RF pickup while you transmit.** Strong RF near the supply box, such as an HF antenna above it at high power, gets rectified in the INA226's shunt inputs. The chip then reads a current that isn't there, often negative, and the packet's checksum can't catch it because the packet carries exactly what the chip measured. The station drops a supply reading with current below `rf_i_floor` (-0.1 A) or a voltage swing within one interval wider than `rf_v_spread` (1.0 V). It leaves out the chart point, the min/max and any alert, and the dashboard holds the last good reading and counts the drops under **RF-rejected readings**. The CSV keeps every reading as received, for diagnosis. Fifteen negative readings in a row raise one alert, because a reversed shunt looks the same. The filter hides the symptom. The fix is a Mix 31 common-mode choke on the tower cable where it leaves the box, twisted sense leads, and an RC filter at the module's IN+/IN- (10 Ω in each lead, 0.1 µF across).
+
 **If the drop turns out to be too large,** the options are heavier cable, raising the supply at the base (keeping the top under 14 V at receive current), or a supply with remote-sense terminals wired to the enclosure.
 
 ### Dish elevation and box environment
