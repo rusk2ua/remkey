@@ -64,7 +64,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "0.9.2"
+#define FW_VERSION "0.9.3"
 
 SoftwareSerial loraSerial(PIN_E220_TXD, PIN_E220_RXD);   // (rx, tx) from the Nano's side
 LoRa_E220 e220(&loraSerial, PIN_E220_AUX, PIN_E220_M0, PIN_E220_M1);
@@ -670,7 +670,7 @@ static bool refLocked() {
 static uint8_t tiltAddr = 0;                 // 0 = not found
 static uint8_t tiltChip = 0;
 static uint8_t tiltFails = 0;
-static uint32_t tiltNext = 0, tiltRetry = 0, tiltMissingAt = 0;
+static uint32_t tiltNext = 0, tiltRetry = 0, tiltMissingAt = 0, tiltQuietUntil = 0;
 static int32_t tkSum[3], rpSum[3], tkLast[3];
 static int16_t tkRing[2 * LIVE_BASE_TICKS][3];   // the last two windows of 200 ms averages, in 16s
 static uint8_t tkRingPos = 0, tkRingFill = 0, tkMovedRun = 0;
@@ -738,6 +738,14 @@ static void serviceTilt(uint32_t now) {
     }
     return;
   }
+  // 0.9.3: no samples while the E220 transmits, or just after. On the bench its RF
+  // (or its supply current) shifted the ADXL345's readings by several counts, so in
+  // live mode, with a packet every 200 ms, the "noise" kept the dish "moving".
+  if (digitalRead(PIN_E220_AUX) == LOW) {
+    tiltQuietUntil = now + TILT_TX_SETTLE_MS;
+    return;
+  }
+  if ((int32_t)(now - tiltQuietUntil) < 0) return;
   if ((int32_t)(now - tiltNext) < 0) return;
   tiltNext = now + TILT_SAMPLE_MS;
   uint8_t b[11];                             // ADXL355: TEMP2, TEMP1, then X, Y, Z (3 bytes each)
@@ -791,7 +799,9 @@ static void sendTilt(const int32_t *v, uint8_t ok, uint8_t moving) {
 // (two seconds) differs from the mean of the two seconds before by more than the
 // threshold, on LIVE_CONFIRM ticks in a row. The actuator drives one way and passes
 // that; sensor noise and wind sway go back and forth, so each two-second mean averages
-// them out. The long windows are what let a slow move (0.1 deg/s) be told from noise. Once live, one tick over the threshold keeps it live.
+// them out. The long windows are what let a slow move (0.1 deg/s) be told from noise.
+// Staying live takes the same LIVE_CONFIRM ticks in a row (0.9.3: in 0.9.2 one tick
+// was enough, so noise could hold live mode on for good).
 static void tiltTick(uint32_t now) {
   if ((int32_t)(now - tickNext) < 0) return;
   tickNext = now + LIVE_PERIOD_MS;
@@ -820,7 +830,7 @@ static void tiltTick(uint32_t now) {
   tkN = 0;
   tkHave = true;
   tkMovedRun = moved ? (uint8_t)(tkMovedRun < 255 ? tkMovedRun + 1 : 255) : 0;
-  if (moved && (tkMovedRun >= LIVE_CONFIRM || tiltLive(now))) liveUntil = now + LIVE_HOLD_MS;
+  if (tkMovedRun >= LIVE_CONFIRM) liveUntil = now + LIVE_HOLD_MS;
   if (tiltLive(now) && (int32_t)(now - guardUntil) >= 0) sendTilt(avg, 1, 1);
 }
 

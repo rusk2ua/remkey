@@ -160,6 +160,7 @@
 #endif
 #define TILT_ODR_LPF      0x07     // ADXL355 filter: 31.25 Hz output, 7.8 Hz low-pass
 #define TILT_SAMPLE_MS    32UL     // one read per output sample
+#define TILT_TX_SETTLE_MS 20UL     // no samples this long after the E220 finishes sending
 #define LIVE_PERIOD_MS    200UL    // live elevation packet rate while the dish moves
 #define LIVE_HOLD_MS      3000UL   // keep sending this long after the last movement
 #define LIVE_THRESHOLD    350L     // change between the two-second means that means "moving"

@@ -371,7 +371,7 @@ class TelemetryHub:
                      "sensor": p.chip, "deg_unzeroed": deg0}
         if p.moving != self.dish_moving:
             self.dish_moving = p.moving
-            log.info("dish %s at %.2f deg", "moving" if p.moving else "still", deg)
+            log.info("dish %s at %.1f deg", "moving" if p.moving else "still", deg)
         self.extremes.add("elev", deg)
         if not p.moving or now - self._dish_hist_t >= 1.0:   # live readings: 1 per second in the charts
             self._dish_hist_t = now
@@ -412,7 +412,7 @@ class TelemetryHub:
         now_reads = mean0 + old
         limit = self.cfg.elev_rezero_max_deg if valid else self.REZERO_FIRST_MAX_DEG
         if abs(now_reads - stop) > limit:
-            raise ValueError(f"The dish reads {now_reads:.2f}\u00b0, more than {limit:g}\u00b0 from the "
+            raise ValueError(f"The dish reads {now_reads:.1f}\u00b0, more than {limit:g}\u00b0 from the "
                              f"stop ({stop:g}\u00b0). Is it really resting on the stop? (The limit is "
                              f"elev_rezero_max_deg in station.toml.)")
         shift = stop - mean0
@@ -430,8 +430,8 @@ class TelemetryHub:
         self._smooth = deque((t, v + moved_by) for t, v in self._smooth)   # same readings, new zero
         d["deg_now"] = d["deg_unzeroed"] + shift
         d["deg"] = (sum(v for _, v in self._smooth) / len(self._smooth)) if self._smooth else d["deg_now"]
-        self._alert("info", f"dish zeroed on the {stop:g}\u00b0 stop: offset {shift:+.2f}\u00b0 "
-                            + (f"({change:+.2f}\u00b0 change)" if valid else "(first zero)")
+        self._alert("info", f"dish zeroed on the {stop:g}\u00b0 stop: offset {shift:+.1f}\u00b0 "
+                            + (f"({change:+.1f}\u00b0 change)" if valid else "(first zero)")
                             + (f" from {peer}" if peer else ""))
         if self.on_elev:
             self.on_elev(self.elev_message())

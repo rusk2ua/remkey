@@ -5,6 +5,25 @@ firmware and the remtlm telemetry firmware each carry their own version.
 
 
 
+## 2026-12-13 (host 0.14.4, remtlm 0.9.3)
+
+### remtlm 0.9.3 (tower only)
+- **The dish no longer sticks in "moving".** On the bench, 0.9.2 went into live mode and
+  never left it, and the elevation jumped by about a degree. Two causes, found in the
+  tower's serial output: the ADXL345's readings shift by several counts whenever the E220
+  transmits (the readings taken in the quiet guard after each `$RT` sat 2000-3400 counts
+  away from the rest), and in live mode it transmits every 200 ms, so the "noise" was the
+  transmitter, which kept live mode going; and 0.9.2 let a single check over the threshold
+  keep live mode on. Now no sample is taken while the E220's AUX is low (sending) or for
+  `TILT_TX_SETTLE_MS` (20 ms) after, and staying live needs the same `LIVE_CONFIRM` (2)
+  checks in a row as starting it.
+- Firmware simulation: a new test disturbs the readings only while AUX is low and checks
+  that `$RA` stays clean and live mode doesn't start (0.9.2 fails it). Not yet on the tower.
+
+### Host 0.14.4
+- Elevation everywhere to 0.1°: the raw angle, the zero offset and its last change, the
+  elevation chart, the zero alerts and refusals, and the station log.
+
 ## 2026-12-13 (host 0.14.3, remtlm 0.9.2)
 
 ### remtlm 0.9.2 (tower only)
