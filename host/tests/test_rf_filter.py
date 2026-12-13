@@ -110,3 +110,20 @@ def test_powerstats_leaves_out_rf_rows():
              "pa_pk_mv": "0", "supply_at": "base"} for a in ("1.0", "-0.5", "1.1")]
     g = summarize(rows, 150.0)
     assert g["rf"] == 1 and [d["i_avg"] for d in g["rx"]] == [1.0, 1.1]
+
+
+def test_first_reading_bad_shows_nothing(tmp_path):
+    hub, sent = make_hub(tmp_path)
+    hub.on_line(box(seq=1, i=-0.5))
+    assert hub.box_shown is None and hub.power_message()["ok"] is False
+    hub.on_line(box(seq=2, i=0.8))
+    assert hub.power_message()["i_avg"] == pytest.approx(0.8)
+
+
+def test_ina226_outage_ends_a_negative_run(tmp_path):
+    hub, sent = make_hub(tmp_path)
+    for k in range(RF_NEG_RUN - 1):
+        hub.on_line(box(seq=k + 1, i=-0.5))
+    hub.on_line(box(seq=RF_NEG_RUN, ok=False))
+    hub.on_line(box(seq=RF_NEG_RUN + 1, i=-0.5))
+    assert hub.rf_run == 1 and not any("negative" in a for a in alerts(sent))

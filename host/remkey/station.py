@@ -534,9 +534,10 @@ class TelemetryHub:
         self._rf_check(p, why)
         suspect = why is not None
         if suspect:
-            # show the last good V and I with this packet's own temperature and uptime
-            base = self.box_good or p
-            self.box_shown = dataclasses.replace(base, seq=p.seq, temp_c=p.temp_c, uptime_s=p.uptime_s)
+            # show the last good V and I with this packet's own temperature and uptime;
+            # with no good reading yet, show nothing rather than the bad one
+            self.box_shown = None if self.box_good is None else dataclasses.replace(
+                self.box_good, seq=p.seq, temp_c=p.temp_c, uptime_s=p.uptime_s)
             self.history.add_supply(self.box_time, dataclasses.replace(p, ok=False))   # a gap
         else:
             self.box_shown = p
@@ -574,8 +575,8 @@ class TelemetryHub:
         """Count and log supply readings dropped as RF pickup. A long run of negative
         current is either steady RF or a shunt wired backwards, so that gets an alert."""
         if why is None:
+            self.rf_run = 0                          # a good reading or an INA226 outage ends a run
             if p.ok:
-                self.rf_run = 0
                 self._flag("rf:neg", False, "", "tower-base supply current reading normally again")
             return
         now = self.box_time
