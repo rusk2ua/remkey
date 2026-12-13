@@ -142,9 +142,13 @@
 // A missing sensor costs nothing but a short "not found" packet every 30 s.
 //
 // Live elevation: while the dish moves, a $RA goes out every LIVE_PERIOD_MS, until
-// it has been still for LIVE_HOLD_MS. "Moving" = an axis changed by more than
-// LIVE_THRESHOLD counts between two 200 ms averages (256000 counts = 1 g, so 350 is
-// about 0.08 deg). Raise it if wind sway keeps triggering live mode. Live packets
+// it has been still for LIVE_HOLD_MS. "Moving" (0.9.2+) = on an axis, the mean of the
+// last two seconds (LIVE_BASE_TICKS 200 ms averages) differs by more than LIVE_THRESHOLD
+// counts from the mean of the two seconds before, on LIVE_CONFIRM ticks in a row
+// (256000 counts = 1 g, about 4470 per degree near level, so 900 is a net 0.2 deg:
+// a steady 0.1 deg/s move). Noise and sway faster than about two seconds average out.
+// Longer windows catch slower moves but start and end live mode later. Raise the threshold, or LIVE_CONFIRM, if wind sway still starts live
+// mode; lower the threshold if a slow actuator isn't caught. Live packets
 // skip LIVE_GUARD_MS after each $RT, which keeps the supply box's slot clear, and
 // no MKU poll starts while the dish moves.
 // ---------------------------------------------------------------------------
@@ -158,8 +162,10 @@
 #define TILT_SAMPLE_MS    32UL     // one read per output sample
 #define LIVE_PERIOD_MS    200UL    // live elevation packet rate while the dish moves
 #define LIVE_HOLD_MS      3000UL   // keep sending this long after the last movement
-#define LIVE_THRESHOLD    350L     // counts between 200 ms averages that mean "moving"
-#define LIVE_THRESHOLD_345 1500L   // the same for the noisier ADXL345 (1500 = about 0.34 deg)
+#define LIVE_THRESHOLD    350L     // change between the two-second means that means "moving"
+#define LIVE_THRESHOLD_345 900L    // the same for the noisier ADXL345 (900 = 0.1 deg/s)
+#define LIVE_BASE_TICKS   10       // 200 ms ticks in each of the two windows compared (2 s)
+#define LIVE_CONFIRM      2        // ticks in a row over the threshold before live mode starts
 #define TILT345_BW_RATE   0x08     // ADXL345 BW_RATE: 25 Hz output, 12.5 Hz bandwidth
 #define LIVE_GUARD_MS     450UL    // no live packet this long after a $RT (supply box slot)
 #define ENV_PERIOD_MS     10000UL  // BME280 reading

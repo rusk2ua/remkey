@@ -47,6 +47,12 @@ class StationConfig:
     v_max_alert: float = 14.3        # 0 = off
     i_max_alert: float = 0.0         # peak current above this; 0 = off until you know normal
     i_min_alert: float = 0.0         # average current below this (something lost power); 0 = off
+    i_max_alert_packets: int = 2     # readings in a row over i_max_alert before it alerts
+    # RF filter for the tower-base supply box: a $RS whose current dips below
+    # rf_i_floor (A) or whose voltage swings more than rf_v_spread (V) within one
+    # interval is RF pickup in the INA226's inputs, not a real reading. 0 turns a check off.
+    rf_i_floor: float = -0.1
+    rf_v_spread: float = 1.0
     # --- dish elevation (ADXL355) and box air (BME280), tower firmware 0.7.0+ ---
     elev_axis: str = "x"             # sensor axis along the dish's boresight: x, y, z, or -x etc.
     elev_cal: list = field(default_factory=list)       # [[raw_deg, inclinometer_deg], ...]
@@ -54,6 +60,7 @@ class StationConfig:
     elev_t_ref_c: float = 25.0       # sensor temperature the coefficient is referred to
     elev_stop_deg: float = 0.0       # elevation of the dish's fixed stop (the re-zero point)
     elev_rezero_max_deg: float = 3.0  # refuse a re-zero that moves the reading more than this
+    elev_smooth_s: float = 10.0      # shown elevation while still: mean of this many seconds; 0 = off
     elev_zero_file: str = ""         # "" = elev-zero.json next to tlm_csv
     elev_min_deg: float = -2.0       # dashboard dial range
     elev_max_deg: float = 22.0

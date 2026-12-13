@@ -69,6 +69,24 @@ class PowerPacket:
                            self.ok, self.call, self.src, self.temp_c, self.uptime_s)
 
 
+
+def rf_suspect(v_min: float | None, v_max: float | None, i_min: float | None,
+               i_floor: float, v_spread: float) -> str | None:
+    """Why a supply reading can't be real, or None if it can.
+
+    Strong RF near the supply box (an HF antenna above it, at high power) gets
+    rectified in the INA226's inputs. The chip then measures an offset that isn't
+    there, often a negative current, and the packet carries it with a perfectly good
+    checksum. Current can't flow backwards into the supply, and the supply's own
+    output doesn't swing by volts within one 0.5-2 s interval. i_floor: amps, below
+    zero (0 = off). v_spread: volts (0 = off).
+    """
+    if i_floor and i_min is not None and i_min < i_floor:
+        return f"current {i_min:.2f} A"
+    if v_spread and v_min is not None and v_max is not None and v_max - v_min > v_spread:
+        return f"voltage swing {v_min:.2f}-{v_max:.2f} V"
+    return None
+
 @dataclass
 class ReplyPart:
     capture: int

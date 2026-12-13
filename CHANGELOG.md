@@ -5,6 +5,65 @@ firmware and the remtlm telemetry firmware each carry their own version.
 
 
 
+## 2026-12-13 (host 0.14.3, remtlm 0.9.2)
+
+### remtlm 0.9.2 (tower only)
+- **Steadier, more sensitive "moving" for the dish elevation.** On a still shelf, an
+  ADXL345's noise (one count is about 0.2° near level) crossed the old test, "an axis
+  changed by more than the threshold between two 200 ms averages", every few seconds,
+  and each false "moving" sent live packets with the noisy 200 ms readings. Yet a slow
+  move, for peaking a signal, could stay under it. Now the mean of the last two seconds
+  of 200 ms averages is compared with the mean of the two seconds before
+  (`LIVE_BASE_TICKS` 10), on any axis, and two checks in a row over the threshold
+  (`LIVE_CONFIRM` 2) start live mode. Noise and wind sway faster than about two seconds
+  average out; a steady move doesn't. `LIVE_THRESHOLD_345` is now 900 counts, a net 0.2°
+  between the two means, which a 0.1°/s move reaches in about 4 s (0.5°/s in about
+  1.5 s, 1°/s in about 1 s). `LIVE_THRESHOLD` (ADXL355) stays 350. Live mode ends
+  `LIVE_HOLD_MS` plus up to about 2 s after the dish stops. The ring of averages is kept
+  in 16-count steps (int16) to save RAM.
+- No packet change: base and supply box don't need reflashing for this.
+- Firmware simulation: new tests that ±2-count jitter and a ±3-count 1.25 Hz sway
+  don't start live mode (0.9.1 failed the first), and that a 0.1°/s move with noise
+  does (about 4.2 s). Built in CI; not yet on the tower.
+
+### Host 0.14.3
+- **Smoother elevation on the dashboard, shown to 0.1°.** While the dish is still, the
+  dial shows the mean of the last `elev_smooth_s` (10 s, new in station.toml; 0 = off) of
+  readings. A still reading more than 0.2° from that mean starts it over, so a real move
+  never lags. While the dish moves, the dial follows each live reading. The raw angle row
+  shows 0.01°. The elevation chart shows what the dial shows; the Zero and the CSV use
+  the readings as received.
+- **Dish elevation: the button is now "Zero: dish is on the 0° stop"** (was "Re-zero").
+  It still asks for confirmation before anything changes, and the confirm box now says
+  plainly what OK does. The "not zeroed yet" hint and the station alerts use the new
+  name too ("dish zeroed on the 0° stop"). Only the wording changed: the zero itself, its
+  limits and `elev-zero.json` are the same. The button is on the station's own dashboard
+  only; the read-only cloud copy hides it, as before.
+- Tested with the host test suite (new smoothing tests in tests/test_adxl345.py) and a
+  headless-browser render of the dish card (ADXL345 readings), not yet on the station.
+
+## 2026-12-12 (host 0.14.2)
+
+### Host 0.14.2
+- **RF filter for the supply box.** Transmitting 1500 W on 28 MHz with the antenna about
+  30 ft above the supply box made the current read erratically, sometimes negative. The
+  RF is rectified in the INA226's shunt inputs, so the chip measures an offset that isn't
+  there and the `$RS` carries it with a valid checksum. The station now drops a `$RS`
+  whose current dips below `rf_i_floor` (-0.1 A) or whose voltage swings more than
+  `rf_v_spread` (1.0 V) within one interval: no chart point, no min/max, no alert, and the
+  client and dashboard hold the last good V and I (with the packet's own box temperature).
+  The CSV still logs every reading as received. The dashboard's supply card counts the
+  dropped readings ("RF-rejected readings"), the log notes them once a minute, and history
+  reloaded from the CSV after a restart skips them too. `0` turns either check off.
+- Negative current for 15 readings in a row raises one alert: steady RF pickup, or the
+  shunt's sense leads reversed. It clears on the next good reading.
+- `i_max_alert` needs `i_max_alert_packets` (2) readings in a row over the limit, so one
+  wild peak no longer raises "tower current HIGH". Applies to both INA226s.
+- `remkey.powerstats` leaves RF-dropped supply-box rows out of its ranges and suggested
+  limits, and says how many it left out.
+- Tested with the host test suite (new tests/test_rf_filter.py), not yet on the station.
+  The real fix is in the hardware: ferrites and an RC filter at the INA226 inputs.
+
 ## 2026-12-11 (remtlm 0.9.1, host 0.14.1)
 
 ### remtlm 0.9.1 (all roles; the base is the one that needs it)

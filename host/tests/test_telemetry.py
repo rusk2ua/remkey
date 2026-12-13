@@ -303,6 +303,7 @@ async def test_station_power_merge_alerts_and_fit(tmp_path):
         # low voltage and high current alerts, then recovery
         assert "link up" in (await next_of("alert"))["msg"]   # from the first $RT
         tlink.inject(pwr(seq=2, v=12.9, vmin=12.3, i=5.0, imax=7.5))
+        tlink.inject(pwr(seq=2, v=12.9, vmin=12.3, i=5.0, imax=7.5))   # HIGH needs two in a row
         msgs = [(await next_of("alert"))["msg"] for _ in range(2)]
         assert any("supply LOW: 12.30 V" in x for x in msgs)
         assert any("current HIGH: 7.50 A" in x for x in msgs)
@@ -442,6 +443,7 @@ async def test_station_supply_box_only_then_with_top(tmp_path):
 
         # alerts from the box: low voltage at the base, high current, hot box, INA226 gone
         tlink.inject(box(seq=2, v=13.2, vmin=12.8, i=5.0, imax=7.4, temp=47.0))
+        tlink.inject(box(seq=2, v=13.2, vmin=12.8, i=5.0, imax=7.4, temp=47.0))   # HIGH: two in a row
         msgs = [(await next_of("alert"))["msg"] for _ in range(3)]
         assert any("supply box HOT: 47.0 C" in x for x in msgs)
         assert any("supply at tower base LOW: 12.80 V" in x for x in msgs)

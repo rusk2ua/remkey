@@ -221,7 +221,7 @@ MKU's replies, with near-zero packet loss on the bench.
 - [ ] With the top INA226, after some transmitting: cable loop resistance ________ mΩ (#10 ≈ 200, #12 ≈ 318)
 - [ ] Lowest tower voltage on transmit stays above 12.0 V (MKU rating): lowest seen ________ V (estimated from the table without a top INA226)
 - [ ] Elevation sensor (ADXL345 on hand; ADXL355 optional later) on its own stiff plate, bolted to the dish frame, X or Y arrow along the boresight; BME280 in the box away from the buck
-- [ ] ADXL345: dish on the 0° stop, still for 30 s, then **Re-zero** on the dashboard; repeat every few weeks or after a big weather change
+- [ ] ADXL345: dish on the 0° stop, still for 30 s, then **Zero** (and confirm) on the dashboard; repeat every few weeks or after a big weather change
 - [ ] Alerts tested: unplug a probe, interrupt the 10 MHz reference, power-cycle the tower Nano, unplug an INA226, unplug the elevation sensor lead
 
 **Done when:** the link holds overnight with negligible loss, and alerts fire correctly.

@@ -442,7 +442,8 @@ static void testTowerSensors() {
   CHECK(Serial.out.find("$RC,96,706B4367") != std::string::npos, "$RC sent after the BME280 was found");
 
   // Live mode: the dish moves for 2 s. Live $RA every 200 ms (moving=1), none in
-  // the guard after a $RT, and back to normal LIVE_HOLD_MS after it stops.
+  // the guard after a $RT, and back to normal LIVE_HOLD_MS after it stops (0.9.2+:
+  // plus up to the two one-second windows, which still see the move for that long).
   sent.clear();
   uint32_t t0 = sim.now;
   for (int i = 0; i < 20; i++) {
@@ -450,7 +451,7 @@ static void testTowerSensors() {
     run(100);
   }
   uint32_t tStop = sim.now;
-  run(LIVE_HOLD_MS + 2500);
+  run(LIVE_HOLD_MS + 2 * LIVE_BASE_TICKS * LIVE_PERIOD_MS + 2500);
   int live = 0, inGuard = 0;
   uint32_t lastRt = 0, firstLive = 0, lastLive = 0;
   for (auto &s : sent) {
@@ -465,10 +466,14 @@ static void testTowerSensors() {
       if (lastRt && s.first - lastRt < LIVE_GUARD_MS) inGuard++;
     }
   }
-  CHECK(firstLive && firstLive - t0 <= 2 * LIVE_PERIOD_MS + 50, "live starts within two ticks: +%u", firstLive - t0);
+  // 0.9.2: the one-second means need two ticks of this move to differ by the threshold,
+  // then LIVE_CONFIRM ticks in a row
+  CHECK(firstLive && firstLive - t0 <= (LIVE_CONFIRM + 2) * LIVE_PERIOD_MS + 50,
+        "live starts within about a second: +%u", firstLive - t0);
   CHECK(live >= 12, "live packets while moving and holding: %d", live);
   CHECK(inGuard == 0, "no live packet inside the guard after a $RT: %d", inGuard);
-  CHECK(lastLive && lastLive - tStop <= LIVE_HOLD_MS + LIVE_PERIOD_MS + 50 && lastLive - tStop >= LIVE_HOLD_MS - LIVE_PERIOD_MS - LIVE_GUARD_MS,
+  CHECK(lastLive && lastLive - tStop <= LIVE_HOLD_MS + 2 * LIVE_BASE_TICKS * LIVE_PERIOD_MS + 50 &&
+        lastLive - tStop >= LIVE_HOLD_MS - LIVE_PERIOD_MS - LIVE_GUARD_MS,
         "live ends LIVE_HOLD_MS after the last movement: +%u", lastLive - tStop);
   CHECK(fieldOf(sent.back().second, 7) == "0" || sent.back().second.rfind("$RT,", 0) == 0, "still again");
 
@@ -482,7 +487,7 @@ static void testTowerSensors() {
     if (xvSerial.out.size() != polls) polledWhileLive = true;
   }
   CHECK(!polledWhileLive, "no MKU poll while moving");
-  run(LIVE_HOLD_MS + 500);
+  run(LIVE_HOLD_MS + 2 * LIVE_BASE_TICKS * LIVE_PERIOD_MS + 500);
   CHECK(xvSerial.out.size() > polls, "the poll goes out once the dish is still");
   run(XV_REPLY_MAX_MS + 500);
 
@@ -563,15 +568,44 @@ static void testAdxl345() {
   bool live = false;
   for (auto &s : sent) if (s.second.rfind("$RA,", 0) == 0 && fieldOf(s.second, 7) == "1") live = true;
   CHECK(!live, "sensor noise doesn't start live mode");
-  // a real move does: 2 counts per 100 ms (~0.45 deg)
+  // 0.9.2: bigger jitter that tripped 0.9.1 (+-2 counts, about 0.45 deg) and a wind sway
+  // of +-3 counts at 1.25 Hz average out over the one-second windows
   sent.clear();
-  for (int i = 0; i < 10; i++) {
-    adxl.x345 += 2;
+  for (int i = 0; i < 100; i++) {
+    adxl.x345 = 4 + ((i / 2) & 1 ? 2 : -2);           // flips every 200 ms
+    adxl.y345 = -1 + ((i % 8) < 4 ? 3 : -3);          // 800 ms period
+    run(100);
+  }
+  adxl.x345 = 4;
+  adxl.y345 = -1;
+  run(2500);
+  live = false;
+  for (auto &s : sent) if (s.second.rfind("$RA,", 0) == 0 && fieldOf(s.second, 7) == "1") live = true;
+  CHECK(!live, "jitter and wind sway don't start live mode");
+  run(LIVE_HOLD_MS + 2 * LIVE_BASE_TICKS * LIVE_PERIOD_MS);
+  // a real move does: 1 count per 100 ms (about 2 deg/s, near level 1 count = 0.22 deg),
+  // for 3.5 s: long enough to outlast an MKU poll's wait (no I2C during it, up to 2 s)
+  sent.clear();
+  for (int i = 0; i < 35; i++) {
+    adxl.x345 += 1;
     run(100);
   }
   live = false;
   for (auto &s : sent) if (s.second.rfind("$RA,", 0) == 0 && fieldOf(s.second, 7) == "1") live = true;
   CHECK(live, "a real move starts live mode");
+  run(LIVE_HOLD_MS + 2 * LIVE_BASE_TICKS * LIVE_PERIOD_MS + 500);
+  // 0.9.2: a slow move for peaking, 0.1 deg/s (one count every 2.2 s, with +-1 count of
+  // noise on top), is caught too
+  int32_t x0 = adxl.x345;
+  sent.clear();
+  uint32_t tSlow = sim.now, firstSlow = 0;
+  for (int i = 0; i < 120; i++) {
+    adxl.x345 = x0 + (i / 22) + ((i * 7) % 3 == 0 ? 1 : (i * 7) % 3 == 1 ? -1 : 0);
+    run(100);
+  }
+  for (auto &s : sent)
+    if (!firstSlow && s.second.rfind("$RA,", 0) == 0 && fieldOf(s.second, 7) == "1") firstSlow = s.first;
+  CHECK(firstSlow && firstSlow - tSlow <= 10000, "a 0.1 deg/s move starts live mode: +%u", firstSlow - tSlow);
   // gone and back, by name
   adxl.present = false;
   Serial.out.clear();
