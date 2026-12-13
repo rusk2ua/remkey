@@ -5,17 +5,36 @@ firmware and the remtlm telemetry firmware each carry their own version.
 
 
 
-## 2026-12-13 (host 0.14.3)
+## 2026-12-13 (host 0.14.3, remtlm 0.9.2)
+
+### remtlm 0.9.2 (tower only)
+- **Steadier "moving" for the dish elevation.** On a still shelf, an ADXL345's noise
+  (one count is about 0.2° near level) crossed the old test, "an axis changed by more than
+  the threshold between two 200 ms averages", every few seconds, and each false "moving"
+  sent live packets with the noisy 200 ms readings. Now an axis must differ from the
+  average one second earlier by more than the threshold, on three 200 ms checks in a row
+  (`LIVE_BASE_TICKS` 5, `LIVE_CONFIRM` 3). The actuator drives one way and passes that
+  within about 0.6 s; noise and wind sway go back and forth and rarely do. Once live, one
+  check over the threshold keeps it live. `LIVE_THRESHOLD_345` is now 2200 counts over
+  the second (about 0.5°/s); `LIVE_THRESHOLD` (ADXL355) stays 350.
+- No packet change: base and supply box don't need reflashing for this.
+- Built in CI only; not yet on the tower.
 
 ### Host 0.14.3
+- **Smoother elevation on the dashboard, shown to 0.1°.** While the dish is still, the
+  dial shows the mean of the last `elev_smooth_s` (10 s, new in station.toml; 0 = off) of
+  readings. A still reading more than 0.5° from that mean starts it over, so a real move
+  never lags. While the dish moves, the dial follows each live reading. The raw angle row
+  shows 0.01°. The elevation chart shows what the dial shows; the Zero and the CSV use
+  the readings as received.
 - **Dish elevation: the button is now "Zero: dish is on the 0° stop"** (was "Re-zero").
   It still asks for confirmation before anything changes, and the confirm box now says
   plainly what OK does. The "not zeroed yet" hint and the station alerts use the new
   name too ("dish zeroed on the 0° stop"). Only the wording changed: the zero itself, its
   limits and `elev-zero.json` are the same. The button is on the station's own dashboard
   only; the read-only cloud copy hides it, as before.
-- Tested with the host test suite and a headless-browser render of the dish card
-  (ADXL345 readings, host on this branch), not yet on the station.
+- Tested with the host test suite (new smoothing tests in tests/test_adxl345.py) and a
+  headless-browser render of the dish card (ADXL345 readings), not yet on the station.
 
 ## 2026-12-12 (host 0.14.2)
 

@@ -64,7 +64,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "0.9.1"
+#define FW_VERSION "0.9.2"
 
 SoftwareSerial loraSerial(PIN_E220_TXD, PIN_E220_RXD);   // (rx, tx) from the Nano's side
 LoRa_E220 e220(&loraSerial, PIN_E220_AUX, PIN_E220_M0, PIN_E220_M1);
@@ -672,6 +672,8 @@ static uint8_t tiltChip = 0;
 static uint8_t tiltFails = 0;
 static uint32_t tiltNext = 0, tiltRetry = 0, tiltMissingAt = 0;
 static int32_t tkSum[3], rpSum[3], tkLast[3];
+static int32_t tkRing[LIVE_BASE_TICKS][3];   // the last LIVE_BASE_TICKS 200 ms averages
+static uint8_t tkRingPos = 0, tkRingFill = 0, tkMovedRun = 0;
 static uint8_t tkN = 0;
 static uint16_t rpN = 0;
 static bool tkHave = false;
@@ -718,6 +720,7 @@ static bool tiltInit() {
       tiltAddr = a;
       tiltFails = 0;
       tkHave = false;
+      tkRingPos = tkRingFill = tkMovedRun = 0;
       tkN = 0;
       rpN = 0;
       for (uint8_t k = 0; k < 3; k++) tkSum[k] = rpSum[k] = 0;
@@ -784,23 +787,32 @@ static void sendTilt(const int32_t *v, uint8_t ok, uint8_t moving) {
 
 // Every LIVE_PERIOD_MS: close the 200 ms average, look for movement, and in live
 // mode send it, unless the supply box's slot after the last $RT is still open.
+// "Moving" (0.9.2+): an axis differs from the average LIVE_BASE_TICKS ticks back (1 s)
+// by more than the threshold, on LIVE_CONFIRM ticks in a row. The actuator drives one
+// way and passes that; sensor noise and wind sway go back and forth and rarely do.
+// Once live, one tick over the threshold keeps it live.
 static void tiltTick(uint32_t now) {
   if ((int32_t)(now - tickNext) < 0) return;
   tickNext = now + LIVE_PERIOD_MS;
   if (!tiltAddr || tkN == 0) return;
   int32_t avg[3];
   bool moved = false;
+  bool full = tkRingFill >= LIVE_BASE_TICKS;
   int32_t thr = tiltChip == CHIP_ADXL345 ? LIVE_THRESHOLD_345 : LIVE_THRESHOLD;
   for (uint8_t k = 0; k < 3; k++) {
     avg[k] = tkSum[k] / (int32_t)tkN;
     tkSum[k] = 0;
-    int32_t dlt = avg[k] - tkLast[k];
-    if (tkHave && (dlt > thr || dlt < -thr)) moved = true;
+    int32_t dlt = avg[k] - tkRing[tkRingPos][k];   // the oldest one in the ring
+    if (full && (dlt > thr || dlt < -thr)) moved = true;
+    tkRing[tkRingPos][k] = avg[k];
     tkLast[k] = avg[k];
   }
+  tkRingPos = (uint8_t)((tkRingPos + 1) % LIVE_BASE_TICKS);
+  if (!full) tkRingFill++;
   tkN = 0;
   tkHave = true;
-  if (moved) liveUntil = now + LIVE_HOLD_MS;
+  tkMovedRun = moved ? (uint8_t)(tkMovedRun < 255 ? tkMovedRun + 1 : 255) : 0;
+  if (moved && (tkMovedRun >= LIVE_CONFIRM || tiltLive(now))) liveUntil = now + LIVE_HOLD_MS;
   if (tiltLive(now) && (int32_t)(now - guardUntil) >= 0) sendTilt(avg, 1, 1);
 }
 

@@ -146,6 +146,7 @@ class TelemetryHub:
         self.zero = ElevZero(zpath or None)
         self.zero_key = cal_key(cfg.elev_axis, cfg.elev_cal, cfg.elev_tc_deg_per_c, cfg.elev_t_ref_c)
         self._still: deque[tuple] = deque()          # (time, unzeroed deg, raw deg) while still
+        self._smooth: deque[tuple] = deque()         # (time, deg) while still: the shown average
         self.dish_sensor: str | None = None
         # for the web dashboard
         self.alerts: deque[dict] = deque(maxlen=200)
@@ -344,13 +345,26 @@ class TelemetryHub:
         temp = adxl_temp_c(p.t_raw) if p.chip == "ADXL355" else None    # the ADXL345 has none
         deg0 = self.elev.degrees(raw, temp)
         deg = deg0 + self.zero.shift_for(p.chip, self.zero_key)
+        deg_now = deg
         if p.moving:
             self._still.clear()
+            self._smooth.clear()
         else:
             self._still.append((now, deg0, raw))
             while self._still and now - self._still[0][0] > 60.0:
                 self._still.popleft()
-        self.dish = {"ok": True, "deg": deg, "raw_deg": raw, "temp_c": temp, "moving": p.moving,
+            # while still, show the mean of the last elev_smooth_s seconds: steadier
+            # than one reading (the Zero still works from the raw readings above). A step
+            # bigger than noise (a move the tower didn't flag, or lost live packets)
+            # starts the average over, so the dial never lags a real change.
+            if self.cfg.elev_smooth_s > 0:
+                if self._smooth and abs(deg - sum(v for _, v in self._smooth) / len(self._smooth)) > self.SMOOTH_STEP_DEG:
+                    self._smooth.clear()
+                self._smooth.append((now, deg))
+                while self._smooth and now - self._smooth[0][0] > self.cfg.elev_smooth_s:
+                    self._smooth.popleft()
+                deg = sum(v for _, v in self._smooth) / len(self._smooth)
+        self.dish = {"ok": True, "deg": deg, "deg_now": deg_now, "raw_deg": raw, "temp_c": temp, "moving": p.moving,
                      "g": math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) / 256000.0, "time": now,
                      "sensor": p.chip, "deg_unzeroed": deg0}
         if p.moving != self.dish_moving:
@@ -363,6 +377,7 @@ class TelemetryHub:
         if self.on_elev:
             self.on_elev(self.elev_message())
 
+    SMOOTH_STEP_DEG = 0.5      # a still reading this far from the average starts it over
     REZERO_WINDOW_S = 30.0
     REZERO_MIN_READINGS = 3
     REZERO_MAX_SPREAD_DEG = 0.5
@@ -408,8 +423,11 @@ class TelemetryHub:
                  "readings": len(pts), "spread_deg": round(spread, 4), "sensor": sensor,
                  "sensor_temp_c": None if d.get("temp_c") is None else round(d["temp_c"], 2),
                  "box_air_c": None if box_air is None else round(box_air, 2), "from": peer}
+        moved_by = shift - self.zero.shift_for(sensor, self.zero_key)
         self.zero.set(shift, sensor, self.zero_key, entry)
-        d["deg"] = d["deg_unzeroed"] + shift
+        self._smooth = deque((t, v + moved_by) for t, v in self._smooth)   # same readings, new zero
+        d["deg_now"] = d["deg_unzeroed"] + shift
+        d["deg"] = (sum(v for _, v in self._smooth) / len(self._smooth)) if self._smooth else d["deg_now"]
         self._alert("info", f"dish zeroed on the {stop:g}\u00b0 stop: offset {shift:+.2f}\u00b0 "
                             + (f"({change:+.2f}\u00b0 change)" if valid else "(first zero)")
                             + (f" from {peer}" if peer else ""))
@@ -498,7 +516,7 @@ class TelemetryHub:
         out: dict = {}
         d = self.dish
         if d and d.get("ok") and now - d["time"] <= 3 * self.cfg.tlm_stale_s:
-            out.update(elev_deg=d["deg"], elev_raw_deg=d["raw_deg"], tilt_temp_c=d["temp_c"])
+            out.update(elev_deg=d.get("deg_now", d["deg"]), elev_raw_deg=d["raw_deg"], tilt_temp_c=d["temp_c"])
         for box, key in ((BOX_TOWER, "box"), (BOX_PSU, "psu")):
             e = self.env.get(box)
             if e and e.get("ok") and not e.get("waiting") and now - e["time"] <= 30.0 + self.cfg.tlm_stale_s:

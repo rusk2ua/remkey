@@ -145,6 +145,10 @@ elev_t_ref_c = 25.0
 elev_stop_deg = 0.0
 elev_rezero_max_deg = 3.0
 elev_zero_file = ""
+# Shown elevation while the dish is still: the mean of the last elev_smooth_s seconds
+# of readings (the tower sends one every 2 s), so the dial doesn't wander with sensor
+# noise. While it moves, the dial follows each live reading. 0 = off.
+elev_smooth_s = 10.0
 # Dashboard dial range
 elev_min_deg = -2.0
 elev_max_deg = 22.0

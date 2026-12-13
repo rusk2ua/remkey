@@ -517,7 +517,7 @@ function dialSet(v) {
 function dishLive(m) {             // one elevation reading, from the "elev" event or the state
   if (!m || m.deg === null || m.deg === undefined) return;
   dialSet(m.deg);
-  $("#dish-deg").textContent = num(m.deg, 2);
+  $("#dish-deg").textContent = num(m.deg, 1);
   $("#dish-moving").classList.toggle("on", !!m.moving);
   $("#dish-gauge").classList.remove("off");
 }
@@ -530,7 +530,7 @@ function renderDish(L) {
   if (d.ok) {
     dishLive(d);
     $("#dish-sub").textContent = `last reading ${ago(d.age_s + lag)}`;
-    rows.push(["Raw angle", `${num(d.raw_deg, 3)}° · ${sensor}`
+    rows.push(["Raw angle", `${num(d.raw_deg, 2)}° · ${sensor}`
       + (d.temp_c === null || d.temp_c === undefined ? "" : ` ${num(d.temp_c, 1)} °C`) + ` · ${num(d.g, 3)} g`]);
     rows.push(["Calibration", !d.calibrated ? (z.valid ? "zero on the stop only (no inclinometer points, gain 1)"
         : st("warn", "none yet: raw angle shown (see README, Dish elevation)"))
@@ -544,7 +544,7 @@ function renderDish(L) {
       rows.push([`Zero (${stop})`, st("warn", "not zeroed yet: rest the dish on the stop for 30 s, then press Zero")]);
     }
     const X = S.extremes || {};
-    if (X.elev) rows.push(["Since reset", `${num(X.elev[0], 2)}° – ${num(X.elev[1], 2)}°`]);
+    if (X.elev) rows.push(["Since reset", `${num(X.elev[0], 1)}° – ${num(X.elev[1], 1)}°`]);
   } else {
     $("#dish-gauge").classList.add("off");
     $("#dish-moving").classList.remove("on");

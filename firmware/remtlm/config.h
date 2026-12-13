@@ -142,9 +142,11 @@
 // A missing sensor costs nothing but a short "not found" packet every 30 s.
 //
 // Live elevation: while the dish moves, a $RA goes out every LIVE_PERIOD_MS, until
-// it has been still for LIVE_HOLD_MS. "Moving" = an axis changed by more than
-// LIVE_THRESHOLD counts between two 200 ms averages (256000 counts = 1 g, so 350 is
-// about 0.08 deg). Raise it if wind sway keeps triggering live mode. Live packets
+// it has been still for LIVE_HOLD_MS. "Moving" (0.9.2+) = an axis differs by more than
+// LIVE_THRESHOLD counts from the 200 ms average LIVE_BASE_TICKS ticks earlier (1 s),
+// on LIVE_CONFIRM ticks in a row (256000 counts = 1 g, so 350 is about 0.08 deg in
+// that second). Raise the threshold, or LIVE_CONFIRM, if wind sway still starts live
+// mode; lower the threshold if a slow actuator isn't caught. Live packets
 // skip LIVE_GUARD_MS after each $RT, which keeps the supply box's slot clear, and
 // no MKU poll starts while the dish moves.
 // ---------------------------------------------------------------------------
@@ -158,8 +160,10 @@
 #define TILT_SAMPLE_MS    32UL     // one read per output sample
 #define LIVE_PERIOD_MS    200UL    // live elevation packet rate while the dish moves
 #define LIVE_HOLD_MS      3000UL   // keep sending this long after the last movement
-#define LIVE_THRESHOLD    350L     // counts between 200 ms averages that mean "moving"
-#define LIVE_THRESHOLD_345 1500L   // the same for the noisier ADXL345 (1500 = about 0.34 deg)
+#define LIVE_THRESHOLD    350L     // counts of change over LIVE_BASE_TICKS that mean "moving"
+#define LIVE_THRESHOLD_345 2200L   // the same for the noisier ADXL345 (2200 = about 0.5 deg/s)
+#define LIVE_BASE_TICKS   5        // compare with the 200 ms average this many ticks back (1 s)
+#define LIVE_CONFIRM      3        // ticks in a row over the threshold before live mode starts
 #define TILT345_BW_RATE   0x08     // ADXL345 BW_RATE: 25 Hz output, 12.5 Hz bandwidth
 #define LIVE_GUARD_MS     450UL    // no live packet this long after a $RT (supply box slot)
 #define ENV_PERIOD_MS     10000UL  // BME280 reading

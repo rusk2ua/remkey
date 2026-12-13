@@ -133,3 +133,39 @@ async def asyncio_sleep():
     import asyncio
 
     await asyncio.sleep(0.05)
+
+
+def test_still_readings_are_smoothed_for_the_dial(tmp_path):
+    """host 0.14.3: while still, the shown elevation is the mean of the last elev_smooth_s."""
+    h, _ = hub(tmp_path)
+    for i, deg in enumerate([2.0, 2.2, 1.8, 2.2, 1.8]):     # noise around 2.0 deg
+        h.on_line(ra(i + 1, deg))
+    assert h.dish["deg"] == pytest.approx(2.0, abs=0.001)
+    assert h.dish["deg_now"] == pytest.approx(1.8, abs=0.001)
+    assert h.elev_message()["deg"] == pytest.approx(2.0, abs=0.001)
+    h.on_line(ra(6, 5.0, moving=True))                      # moving: each live reading as it comes
+    assert h.dish["deg"] == pytest.approx(5.0, abs=0.001)
+    h.on_line(ra(7, 6.0))                                   # still again: the average starts over
+    h.on_line(ra(8, 6.2))
+    assert h.dish["deg"] == pytest.approx(6.1, abs=0.001)
+
+
+def test_smoothing_follows_a_step_and_can_be_turned_off(tmp_path):
+    h, _ = hub(tmp_path)
+    feed_still(h, 3.0)
+    h.on_line(ra(10, 4.0))                                  # a move the tower didn't flag
+    assert h.dish["deg"] == pytest.approx(4.0, abs=0.001)
+    h2, _ = hub(tmp_path, elev_smooth_s=0)
+    h2.on_line(ra(1, 2.0))
+    h2.on_line(ra(2, 2.2))
+    assert h2.dish["deg"] == pytest.approx(2.2, abs=0.001)
+
+
+def test_zero_moves_the_smoothed_reading_too(tmp_path):
+    h, _ = hub(tmp_path)
+    for i, deg in enumerate([1.1, 1.3, 1.2, 1.1, 1.3, 1.2]):
+        h.on_line(ra(i + 1, deg))
+    h.rezero()
+    assert h.dish["deg"] == pytest.approx(0.0, abs=0.001)
+    h.on_line(ra(10, 1.2))
+    assert h.dish["deg"] == pytest.approx(0.0, abs=0.001)
