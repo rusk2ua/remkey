@@ -358,13 +358,15 @@ class TelemetryHub:
             # bigger than noise (a move the tower didn't flag, or lost live packets)
             # starts the average over, so the dial never lags a real change.
             if self.cfg.elev_smooth_s > 0:
-                if self._smooth and abs(deg - sum(v for _, v in self._smooth) / len(self._smooth)) > self.SMOOTH_STEP_DEG:
+                mean = sum(v for _, v in self._smooth) / len(self._smooth) if self._smooth else deg
+                if abs(deg - mean) > self.SMOOTH_STEP_DEG:
                     self._smooth.clear()
                 self._smooth.append((now, deg))
                 while self._smooth and now - self._smooth[0][0] > self.cfg.elev_smooth_s:
                     self._smooth.popleft()
                 deg = sum(v for _, v in self._smooth) / len(self._smooth)
-        self.dish = {"ok": True, "deg": deg, "deg_now": deg_now, "raw_deg": raw, "temp_c": temp, "moving": p.moving,
+        self.dish = {"ok": True, "deg": deg, "deg_now": deg_now, "raw_deg": raw, "temp_c": temp,
+                     "moving": p.moving,
                      "g": math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) / 256000.0, "time": now,
                      "sensor": p.chip, "deg_unzeroed": deg0}
         if p.moving != self.dish_moving:
@@ -516,7 +518,8 @@ class TelemetryHub:
         out: dict = {}
         d = self.dish
         if d and d.get("ok") and now - d["time"] <= 3 * self.cfg.tlm_stale_s:
-            out.update(elev_deg=d.get("deg_now", d["deg"]), elev_raw_deg=d["raw_deg"], tilt_temp_c=d["temp_c"])
+            out.update(elev_deg=d.get("deg_now", d["deg"]), elev_raw_deg=d["raw_deg"],
+                       tilt_temp_c=d["temp_c"])
         for box, key in ((BOX_TOWER, "box"), (BOX_PSU, "psu")):
             e = self.env.get(box)
             if e and e.get("ok") and not e.get("waiting") and now - e["time"] <= 30.0 + self.cfg.tlm_stale_s:
