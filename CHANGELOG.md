@@ -5,6 +5,18 @@ firmware and the remtlm telemetry firmware each carry their own version.
 
 
 
+## 2026-12-13 (host 0.14.3)
+
+### Host 0.14.3
+- **Dish elevation: the button is now "Zero: dish is on the 0° stop"** (was "Re-zero").
+  It still asks for confirmation before anything changes, and the confirm box now says
+  plainly what OK does. The "not zeroed yet" hint and the station alerts use the new
+  name too ("dish zeroed on the 0° stop"). Only the wording changed: the zero itself, its
+  limits and `elev-zero.json` are the same. The button is on the station's own dashboard
+  only; the read-only cloud copy hides it, as before.
+- Tested with the host test suite and a headless-browser render of the dish card
+  (ADXL345 readings, host on this branch), not yet on the station.
+
 ## 2026-12-12 (host 0.14.2)
 
 ### Host 0.14.2

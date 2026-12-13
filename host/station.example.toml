@@ -138,7 +138,7 @@ elev_cal = [
 #   python -m remkey.elevfit remkey-tlm.csv --config station.toml
 elev_tc_deg_per_c = 0.0
 elev_t_ref_c = 25.0
-# Re-zero on the dish's fixed stop (the dashboard's Re-zero button; the way to take out
+# Re-zero on the dish's fixed stop (the dashboard's Zero button; the way to take out
 # an ADXL345's temperature drift). The offset is kept in elev_zero_file ("" =
 # elev-zero.json next to tlm_csv). A re-zero is refused if the dish reads more than
 # elev_rezero_max_deg from the stop (the first one allows 20 deg).

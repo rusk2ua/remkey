@@ -202,7 +202,7 @@ details.envhist > .inner { padding: 14px 16px; }
         <div class="read"><span class="big" id="dish-deg">—</span><span class="unit">°</span><span class="moving" id="dish-moving">moving</span></div>
       </div>
       <div id="dish-body"><div class="empty">No elevation sensor heard yet (tower firmware 0.7.0 or later with an ADXL355, or 0.9.0 or later with an ADXL345).</div></div>
-      <div class="dish-actions"><button id="btn-rezero" disabled title="With the dish resting on its stop: make the last 30 s of readings read the stop's elevation">Re-zero: dish is on the stop</button></div>
+      <div class="dish-actions"><button id="btn-rezero" disabled title="With the dish resting on its stop: make the last 30 s of readings read the stop's elevation (asks you to confirm first)">Zero: dish is on the stop</button></div>
     </article>
     <article class="card" id="card-env">
       <h2>Box environment <span class="sub" id="env-sub"></span></h2>
@@ -541,7 +541,7 @@ function renderDish(L) {
       const chg = z.last_change_deg === null || z.last_change_deg === undefined ? "" : ` (last change ${z.last_change_deg >= 0 ? "+" : ""}${num(z.last_change_deg, 2)}°)`;
       rows.push([`Zero (${stop})`, `offset ${z.shift_deg >= 0 ? "+" : ""}${num(z.shift_deg, 2)}°, set ${ago(S.now - z.time)}${chg}`]);
     } else if (is345) {
-      rows.push([`Zero (${stop})`, st("warn", "not zeroed yet: rest the dish on the stop for 30 s, then press Re-zero")]);
+      rows.push([`Zero (${stop})`, st("warn", "not zeroed yet: rest the dish on the stop for 30 s, then press Zero")]);
     }
     const X = S.extremes || {};
     if (X.elev) rows.push(["Since reset", `${num(X.elev[0], 2)}° – ${num(X.elev[1], 2)}°`]);
@@ -553,7 +553,7 @@ function renderDish(L) {
   $("#dish-body").replaceChildren(dl(rows));
   const b = $("#btn-rezero");
   b.disabled = !d.ok || !!d.moving;
-  b.textContent = `Re-zero: dish is on the ${num(z.stop_deg ?? 0, 0)}° stop`;
+  b.textContent = `Zero: dish is on the ${num(z.stop_deg ?? 0, 0)}° stop`;
 }
 
 // Box environment: the BME280 in each box, side by side. Every value the sensor gives
@@ -1059,7 +1059,7 @@ $("#btn-clear").addEventListener("click", () => { if (confirm("Clear the alert l
 $("#btn-reset").addEventListener("click", () => { if (confirm("Start new min/max and link-loss counts?")) act({ action: "reset_stats" }); });
 $("#btn-rezero").addEventListener("click", () => {
   const stop = num((S && S.dish && S.dish.zero && S.dish.zero.stop_deg) ?? 0, 0);
-  if (confirm(`Is the dish resting on its ${stop}° stop, and has it been still for 30 s?\n\nThe station will average the last 30 s of readings and make them read ${stop}.00° from now on.`))
+  if (confirm(`Zero the dish elevation?\n\nConfirm only if the dish is resting on its ${stop}° stop and has been still for 30 s. The station will average the last 30 s of readings and make them read ${stop}.00° from now on.\n\nOK = zero now, Cancel = leave it as it is.`))
     act({ action: "elev_rezero" });
 });
 async function addMark() {

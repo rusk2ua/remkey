@@ -334,7 +334,7 @@ class TelemetryHub:
         if p.chip != self.dish_sensor:
             if p.chip == "ADXL345" and not self.zero.applies(p.chip, self.zero_key):
                 self._alert("info", f"dish elevation: {p.chip} found, not zeroed yet. Rest the dish "
-                                    f"on its {self.cfg.elev_stop_deg:g}\u00b0 stop and press Re-zero "
+                                    f"on its {self.cfg.elev_stop_deg:g}\u00b0 stop and press Zero "
                                     "on the dashboard")
             elif self.dish_sensor is not None:
                 self._alert("info", f"dish elevation sensor is now an {p.chip} "
@@ -410,7 +410,7 @@ class TelemetryHub:
                  "box_air_c": None if box_air is None else round(box_air, 2), "from": peer}
         self.zero.set(shift, sensor, self.zero_key, entry)
         d["deg"] = d["deg_unzeroed"] + shift
-        self._alert("info", f"dish re-zeroed on the {stop:g}\u00b0 stop: offset {shift:+.2f}\u00b0 "
+        self._alert("info", f"dish zeroed on the {stop:g}\u00b0 stop: offset {shift:+.2f}\u00b0 "
                             + (f"({change:+.2f}\u00b0 change)" if valid else "(first zero)")
                             + (f" from {peer}" if peer else ""))
         if self.on_elev:

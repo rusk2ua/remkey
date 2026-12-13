@@ -75,7 +75,7 @@ This board adds the dish elevation sensor (an ADXL345 or ADXL355) and the BME280
 **The sensors:**
 
 - **Elevation sensor on the dish frame:** the breakout on its own small, stiff plate, bolted to the dish frame, with its 4-wire lead to B2–B5. Keep the lead under about 1 m, or use twisted pairs (SDA with GND, SCL with 3V3).
-  - **ADXL345 (GY-291 board, firmware 0.9.0+):** VCC to 3V3, GND, SDA, SCL to theirs, CS to 3V3 (I2C mode), SDO to GND (address 0x53; to 3V3 for 0x1D), INT1 and INT2 unconnected. Stand the board on edge with its printed X (or Y) arrow along the boresight; don't use Z. Re-zero it on the dish's 0° stop from the dashboard now and then (README, "Dish elevation and box environment").
+  - **ADXL345 (GY-291 board, firmware 0.9.0+):** VCC to 3V3, GND, SDA, SCL to theirs, CS to 3V3 (I2C mode), SDO to GND (address 0x53; to 3V3 for 0x1D), INT1 and INT2 unconnected. Stand the board on edge with its printed X (or Y) arrow along the boresight; don't use Z. Zero it on the dish's 0° stop from the dashboard (the Zero button) now and then (README, "Dish elevation and box environment").
   - **ADXL355:** CS/SCL to SCL, MOSI/SDA to SDA, SCLK/VSSIO to GND, MISO/ASEL to GND (address 0x1D; to 3.3 V for 0x53), VSUPPLY and VDDIO to 3.3 V. Check those straps against your breakout's documentation.
   - An ADXL335 (GY-61, analog outputs) or an ADXL375 won't work.
 - **BME280:** on its lead to C2–C5, placed as in [Mounting the BME280](#mounting-the-bme280) below. CSB to 3.3 V (I2C mode) and SDO to GND (0x76) or 3.3 V (0x77); most breakouts strap these already.

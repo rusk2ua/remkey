@@ -45,7 +45,7 @@ def test_rezero_on_the_stop_and_kept_across_restarts(tmp_path):
     res = h.rezero("100.1.2.3")
     assert res["shift_deg"] == pytest.approx(-1.25, abs=0.001) and res["readings"] == 6
     assert h.dish["deg"] == pytest.approx(0.0, abs=0.001)
-    assert any("re-zeroed on the 0° stop" in a["msg"] and "first zero" in a["msg"] for a in h.alerts)
+    assert any("dish zeroed on the 0° stop" in a["msg"] and "first zero" in a["msg"] for a in h.alerts)
     h.on_line(ra(10, 8.25))                                   # dish raised: 7 deg above the stop
     assert h.dish["deg"] == pytest.approx(7.0, abs=0.001)
     saved = json.loads((tmp_path / "elev-zero.json").read_text())
