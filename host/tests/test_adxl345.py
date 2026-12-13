@@ -60,7 +60,7 @@ def test_rezero_on_the_stop_and_kept_across_restarts(tmp_path):
     feed_still(h2, 1.85, seq0=3)
     res = h2.rezero()
     assert res["change_deg"] == pytest.approx(-0.6, abs=0.001)
-    assert any("(-0.60° change)" in a["msg"] for a in h2.alerts)
+    assert any("(-0.6° change)" in a["msg"] for a in h2.alerts)
     assert len(json.loads((tmp_path / "elev-zero.json").read_text())["history"]) == 2
 
 

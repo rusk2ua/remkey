@@ -606,6 +606,34 @@ static void testAdxl345() {
   for (auto &s : sent)
     if (!firstSlow && s.second.rfind("$RA,", 0) == 0 && fieldOf(s.second, 7) == "1") firstSlow = s.first;
   CHECK(firstSlow && firstSlow - tSlow <= 10000, "a 0.1 deg/s move starts live mode: +%u", firstSlow - tSlow);
+  // 0.9.3: readings disturbed while the E220 transmits (AUX low) are skipped, so they
+  // neither start live mode nor reach the averages. (AUX goes low only between the
+  // 2 s reports: the sim's clock stands still inside loraSend's wait for AUX.)
+  run(LIVE_HOLD_MS + 2 * LIVE_BASE_TICKS * LIVE_PERIOD_MS + 2500);
+  int32_t xs = adxl.x345;
+  sent.clear();
+  for (int burst = 0; burst < 4; burst++) {
+    size_t n0 = sent.size();
+    while (sent.size() == n0) run(1);       // a report just went out
+    run(LIVE_PERIOD_MS);                    // and its $RA
+    for (int i = 0; i < 7; i++) {           // 1.4 s of disturbed readings while "sending"
+      sim.pinIn[PIN_E220_AUX] = LOW;
+      adxl.x345 = xs + ((i & 1) ? 12 : -12);
+      run(60);
+      sim.pinIn[PIN_E220_AUX] = HIGH;
+      adxl.x345 = xs;
+      run(140);
+    }
+  }
+  live = false;
+  bool clean = true;
+  for (auto &s : sent) {
+    if (s.second.rfind("$RA,", 0) != 0) continue;
+    if (fieldOf(s.second, 7) == "1") live = true;
+    if (fieldOf(s.second, 2) != std::to_string(xs * 1000)) clean = false;
+  }
+  CHECK(!live, "readings during a transmission don't start live mode");
+  CHECK(clean, "readings during a transmission stay out of $RA");
   // gone and back, by name
   adxl.present = false;
   Serial.out.clear();

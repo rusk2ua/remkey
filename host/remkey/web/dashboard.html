@@ -530,7 +530,7 @@ function renderDish(L) {
   if (d.ok) {
     dishLive(d);
     $("#dish-sub").textContent = `last reading ${ago(d.age_s + lag)}`;
-    rows.push(["Raw angle", `${num(d.raw_deg, 2)}° · ${sensor}`
+    rows.push(["Raw angle", `${num(d.raw_deg, 1)}° · ${sensor}`
       + (d.temp_c === null || d.temp_c === undefined ? "" : ` ${num(d.temp_c, 1)} °C`) + ` · ${num(d.g, 3)} g`]);
     rows.push(["Calibration", !d.calibrated ? (z.valid ? "zero on the stop only (no inclinometer points, gain 1)"
         : st("warn", "none yet: raw angle shown (see README, Dish elevation)"))
@@ -538,8 +538,8 @@ function renderDish(L) {
         + (is345 ? "" : d.tc ? ` · ${num(d.tc, 4)}°/°C` : " · no temperature fit yet")]);
     const stop = `${num(z.stop_deg ?? 0, 0)}° stop`;
     if (z.valid) {
-      const chg = z.last_change_deg === null || z.last_change_deg === undefined ? "" : ` (last change ${z.last_change_deg >= 0 ? "+" : ""}${num(z.last_change_deg, 2)}°)`;
-      rows.push([`Zero (${stop})`, `offset ${z.shift_deg >= 0 ? "+" : ""}${num(z.shift_deg, 2)}°, set ${ago(S.now - z.time)}${chg}`]);
+      const chg = z.last_change_deg === null || z.last_change_deg === undefined ? "" : ` (last change ${z.last_change_deg >= 0 ? "+" : ""}${num(z.last_change_deg, 1)}°)`;
+      rows.push([`Zero (${stop})`, `offset ${z.shift_deg >= 0 ? "+" : ""}${num(z.shift_deg, 1)}°, set ${ago(S.now - z.time)}${chg}`]);
     } else if (is345) {
       rows.push([`Zero (${stop})`, st("warn", "not zeroed yet: rest the dish on the stop for 30 s, then press Zero")]);
     }
@@ -653,7 +653,7 @@ function chartDefs() {
       thresholds: [],
     },
     "ch-elev": {
-      unit: "°", d: 2, minSpan: 1,
+      unit: "°", d: 1, minSpan: 1,
       series: [{ name: "dish elevation", color: "--series-1", t: dish.t, y: dish.elev }],
       thresholds: [],
     },
