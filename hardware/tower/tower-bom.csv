@@ -2,6 +2,7 @@ RK-302 Rev B (2026-11),remtlm tower top,,
 Qty,Refs,Value / part,Footprint
 1,C1,100uF,CP_Radial_D6.3mm_P2.50mm
 4,C2 C3 C4 C5,100nF,C_Disc_D3.0mm_W1.6mm_P2.50mm
+2,C6 C7,18pF C0G,C_Disc_D3.0mm_W1.6mm_P2.50mm
 1,F1,PTC 0.5A hold (e.g. RXEF050),C_Disc_D7.5mm_W5.0mm_P5.00mm
 1,J1,"E220 ribbon (1x7, 0.1in)",custom
 1,J2,"ADXL355 plate lead (1x4, 0.1in)",custom

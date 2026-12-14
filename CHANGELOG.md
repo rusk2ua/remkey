@@ -5,6 +5,18 @@ firmware and the remtlm telemetry firmware each carry their own version.
 
 
 
+## 2026-12-14 (RK-302 Rev B)
+
+### Hardware
+- RK-302 Rev B (still not ordered): C6 and C7, 18 pF C0G, from the 3.3 V SDA and SCL to
+  GND just above the sensor headers J2/J3. On the bench, RF from the tower's own E220 made
+  the GY-291 ADXL345 jumpy until 18 pF caps went on from SDA and SCL to GND at the sensor
+  (2026-12-13); these put the same filter on the board. Board re-routed (DRC: 0
+  unconnected pads, every pad on its net), BOM, renders and fab files rebuilt. Not yet
+  built: the fix itself is tested only at the sensor end.
+- Tower sensor schematic shows C6/C7; README and the prototype notes say to fit 18 pF at
+  the GY-291 if the elevation jumps when the E220 transmits.
+
 ## 2026-12-13 (host 0.14.4, remtlm 0.9.3)
 
 ### remtlm 0.9.3 (tower only)

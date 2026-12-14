@@ -669,13 +669,20 @@ def tlm_sensors():
 
     # 3.3 V I2C bus out to the two headers
     sda, scl = sh.absanchors["LV3"], sh.absanchors["LV4"]
-    XB = sda.x + 3.0
+    XB = sda.x + 4.6
     XB2 = XB + 13.0
     _wire(d, sda, (XB2, sda.y))
     _wire(d, scl, (XB2 + 0.8, scl.y))
     for x in (XB, XB2):                       # junctions only where a drop leaves the bus
         d.add(elm.Dot().at((x, sda.y)))
         d.add(elm.Dot().at((x + 0.8, scl.y)))
+    # RK-302 Rev B: 18 pF from each line to GND at the headers, against RF pickup on the
+    # sensor leads (the E220's own TX made a GY-291 ADXL345 jumpy until these went on).
+    for x, y, lbl in ((sda.x + 1.2, sda.y, "C6\n18pF"), (sda.x + 2.8, scl.y, "C7\n18pF")):
+        d.add(elm.Dot().at((x, y)))
+        d.add(elm.Line().down().at((x, y)).length(y - scl.y + 0.8))   # both caps start level
+        d.add(elm.Capacitor().down().length(1.6).label(lbl, loc="bottom", fontsize=10))
+        d.add(elm.Ground())
 
     def sensor(x, title, pins, straps):
         # pins: list of (name, net) from the top; net in SDA/SCL/3V3/GND/strap
@@ -713,7 +720,9 @@ def tlm_sensors():
         "The shifter module's own 10k pull-ups are the I2C pull-ups on both sides.\n"
         "+3.3V: the AMS1117 module (about 1 mA for both sensors). "
         "Leads to J2/J3 on RK-302 Rev B, or B2-B5 / C2-C5 on the Rev A sensor board: "
-        "SDA, SCL, 3V3, GND from the square pad.",
+        "SDA, SCL, 3V3, GND from the square pad.\n"
+        "C6/C7 (18 pF C0G, RK-302 Rev B, at the headers) keep the E220's RF off the bus; "
+        "fit 18 pF at the sensor end of the lead too (it cured a jumpy GY-291 ADXL345).",
         halign="left", **NOTE))
     d.save(f"{OUT}/remtlm-tower-sensors-schematic.svg")
 

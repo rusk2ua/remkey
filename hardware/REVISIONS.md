@@ -77,8 +77,14 @@ Not yet ordered. Changes from Rev A:
   box), pin order SDA, SCL, 3V3, GND (square pad = SDA), the same as the prototype
   sensor board. Needs tower firmware remtlm 0.7.0 or later. A Rev A board gets the
   same sensors through the prototype sensor board (docs/prototype).
-- DRC: as Rev A (library-path notes only), plus single-spoke thermal-relief notes on the GND
-  pads of C5 and the shifter's HV-row socket (one spoke instead of two; both connected,
+- **18 pF on the sensor I2C lines (2026-12-14):** C6 (SDA) and C7 (SCL), 18 pF C0G discs
+  on 2.5 mm pitch, from each 3.3 V line to GND, just above J2/J3. On the bench the E220's
+  own transmissions made a GY-291 ADXL345 jumpy until 18 pF caps went on from SDA and SCL
+  to GND at the sensor end of the lead (2026-12-13); these put the same filter at the board
+  end. Keep the ones at the sensor too: the lead itself is what picks up the RF.
+  About 18 pF more per line on a bus with 10k pull-ups is fine at 100 kHz.
+- DRC: as Rev A (library-path notes only), plus single-spoke thermal-relief notes on two
+  GND pads (C5 and R15 in the current routing; one spoke instead of two, both connected,
   solder fine). 0 unconnected pads.
 
 
