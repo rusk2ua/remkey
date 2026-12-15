@@ -869,7 +869,7 @@ Both are 3.3 V parts and the Nano is a 5 V part, so they go through a level shif
 **Mounting:**
 - Put the breakout on its own small, stiff plate, bolted to the dish frame. A large PCB flexes as it heats and cools, and the sensor reads that flex as tilt. A 4-wire lead (SDA, SCL, 3V3, GND) runs from it into the box; keep it under about 1 m, or use twisted pairs (SDA with GND, SCL with 3V3).
 - The plate can sit at any roll about the boresight; only the axis along the boresight matters. Set it as `elev_axis` (`"x"`, `"y"` or `"z"`, with a `-` if it points backwards). For an ADXL345, stand the board on edge so its printed X (or Y) arrow points along the boresight.
-- **ADXL345 (GY-291) wiring:** VCC to the lead's 3V3, GND to GND, SDA and SCL to theirs, **CS to 3V3** (I2C mode) and **SDO to GND** (address 0x53; to 3V3 for 0x1D). INT1 and INT2 stay unconnected. Many GY-291 boards strap CS and SDO already; tying them is harmless either way.
+- **ADXL345 (GY-291) wiring:** VCC to the lead's 3V3, GND to GND, SDA and SCL to theirs, **CS to 3V3** (I2C mode) and **SDO to GND** (address 0x53; to 3V3 for 0x1D). INT1 and INT2 stay unconnected. Many GY-291 boards strap CS and SDO already; tying them is harmless either way. If the elevation jumps when the E220 transmits, solder 18 pF (C0G) from SDA to GND and from SCL to GND right at the GY-291's pins; that cured it on the first tower unit. RK-302 Rev B also has them on the board (C6, C7).
 - Shade the box from direct sun if you can: the smaller the temperature swing, the less there is to correct.
 - The BME280 hangs on its own lead inside the box, off the walls and away from the warm parts: see [Mounting the BME280](docs/prototype/README.md#mounting-the-bme280).
 

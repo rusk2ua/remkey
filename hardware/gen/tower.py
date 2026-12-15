@@ -109,6 +109,11 @@ for i, name in enumerate(sens):                     # pin names once, between th
     b.text(name, 12.0 + 2.54 * i, 22.0, 0.8)
 b.text("ELEV", 21.4, 19.0, 0.8, just="l")
 b.text("AIR", 21.4, 25.0, 0.8, just="l")
+# 18 pF from SDA and SCL to GND, just above the headers: RF from the E220 on the sensor
+# leads made a GY-291 ADXL345 jumpy until these went on at the sensor end (2026-12-13).
+b.lib("C6", "Capacitor_THT", CD, 17.0, 16.0, {"1": "SDA_3V3", "2": "GND"}, "18pF C0G")
+b.lib("C7", "Capacitor_THT", CD, 22.0, 16.0, {"1": "SCL_3V3", "2": "GND"}, "18pF C0G")
+b.text("C6 C7 18pF", 17.4, 13.9, 0.8, just="l")
 
 for i, (x, y) in enumerate(((11.0, 4.5), (91.0, 4.5), (11.0, 47.5), (91.0, 47.5))):
     b.mount(f"H{i + 1}", x, y)
