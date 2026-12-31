@@ -1,0 +1,36 @@
+# A second remtlm system, telemetry only (no keyer): for example a demo pair of boards
+# on a laptop while the real system runs at home. Copy to demo.toml, set tlm_port, then:
+#
+#   python -m remkey.station --config demo.toml       and open http://localhost:8080
+#
+# Its boards must be on their own LoRa channel: README section 9, "A second system".
+
+# Shown in a badge next to the page title
+system = "k2ua-demo"
+
+# Required, but not used without a keyer. Any 16 characters or more.
+secret = "telemetry-only-not-used"
+
+keyer_port = ""                       # telemetry only
+tlm_port = "/dev/cu.usbserial-XXXX"   # the base Nano:  ls /dev/cu.*
+
+# Names for the DS18B20 probe(s) on the tower board
+temp_names = ["tower probe", "probe 2"]
+temp_warn_c = 30.0                    # low, so a warm hand on the probe sets off the alert
+
+# The supply box, if the demo has one: alert limits in volts for whatever feeds it
+# (0 = off; on USB alone it measures about 0 V)
+v_min_alert = 0.0
+v_max_alert = 0.0
+
+# Its own files, apart from the real system's
+log_file = "demo-station.log"
+tlm_csv = "demo-tlm.csv"
+env_archive_dir = "demo-env-archive"
+
+# This computer only: other people on the venue's Wi-Fi can't open the page
+dash_port = 8080
+dash_host = "127.0.0.1"
+
+# No cloud_bucket here: the station refuses to start with both a system name and a
+# bucket, because uploads would overwrite the real system's data.

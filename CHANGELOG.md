@@ -3,7 +3,22 @@
 Versions are per component: the Python host package (`host/`), the remkey keyer
 firmware and the remtlm telemetry firmware each carry their own version.
 
+## 2026-12-31 (host 0.15.0)
 
+### Host 0.15.0
+- **A second system can run alongside the station** (README section 9, "A second system"),
+  for example a demo pair of boards on a laptop. `system = "k2ua-demo"` in its config puts
+  the name in a badge next to the dashboard's title. A named system refuses to start with
+  `cloud_bucket` set, because uploads would overwrite the original station's data.
+- `keyer_port = ""` runs telemetry only: no keyer, and no remote clients accepted.
+- `host/demo.example.toml`: a ready config for a telemetry-only demo.
+- Nothing changes for a station without a `system` name.
+
+### remtlm (still 0.9.3)
+- `LORA_CHANNEL` can be set on the build command line (`-DLORA_CHANNEL=70`), to keep a
+  second system off the first one's channel. The default is still 77, so existing boards
+  don't need reflashing. Tried on real boards: a tower, base and supply box on channel 70,
+  with the host on a Mac (2026-12-31).
 
 ## 2026-12-31 (dashboard label)
 

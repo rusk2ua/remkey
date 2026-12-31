@@ -734,6 +734,24 @@ In `station.toml`, set `tlm_port` to the base Nano's COM port. Then:
 - **Key line:** the dashboard's tower card shows "Key line (MKU pin 8)": keyed or not, its voltage, and how long it's been keyed. The cloud summary and `tlmview` show it too.
 - **CSV log:** every reading is also logged to `remkey-tlm.csv`, which gives you temperature, voltage and current history: one row per top-box packet, or per supply-box packet while the top box is silent. `supply_at` says where the voltage was measured (`base` or `top`). `top_v_avg` holds the top voltage when both boxes measure. `key_line` and `key_line_v` hold the key-line state and voltage. `elev_deg`, `elev_raw_deg` and `tilt_temp_c` hold the dish elevation, its raw angle and the sensor temperature (the temperature fit reads these), `box_air_c`, `box_rh` and `box_hpa` the tower box air, and `psu_air_c`, `psu_rh` and `psu_hpa` the supply box air. The station log records each transverter reply. The box air also goes into a separate long-term archive, one row per minute: see "Box air in both boxes" below.
 
+### A second system (demo or bench)
+
+A second set of boards can run at the same time as the station's, on another computer and network. Three things keep them apart:
+
+- **Its own LoRa channel.** Packets carry the callsign but no system name, so a base logs whatever it hears on its channel. Build **every** board of the second system with `-DLORA_CHANNEL=70`. That's 920.125 MHz: 7 MHz from the station's channel 77, in the 909–927 MHz broadband digital part of the ARRL 33 cm band plan, and between the LoRaWAN uplinks (up to 914.9 MHz) and downlinks (from 923.3 MHz). The base's startup line must then read `C:ok ch=70 freq_khz=920125`.
+- **Its own name.** `system = "k2ua-demo"` puts a purple badge with that name next to the page title. The original station has no name and no badge.
+- **No cloud copy.** Uploads go to one place in the bucket, which belongs to the original station, so the service refuses to start with both a `system` name and a `cloud_bucket`.
+
+For a demo without a keyer, `keyer_port = ""` runs telemetry only: no keyer, and no remote clients accepted. Copy `host/demo.example.toml` to `demo.toml`, set `tlm_port`, and from the `host` folder run `python -m remkey.station --config demo.toml`. The page is at <http://localhost:8080>, on that computer only, and needs no internet.
+
+A tower board without an MKU 10 G5 also wants `-DLOCK_MONITOR=0`, so it doesn't report the 10 MHz reference as unlocked, and an RK-302 Rev A wants `-DPTT_SENSE=0` as always:
+
+```
+arduino-cli compile -b arduino:avr:nano:cpu=atmega328 --build-property "compiler.cpp.extra_flags=-DREMTLM_ROLE=ROLE_TOWER -DLORA_CHANNEL=70 -DPTT_SENSE=0 -DLOCK_MONITOR=0" firmware/remtlm
+arduino-cli compile -b arduino:avr:nano:cpu=atmega328 --build-property "compiler.cpp.extra_flags=-DREMTLM_ROLE=ROLE_BASE -DLORA_CHANNEL=70" firmware/remtlm
+arduino-cli compile -b arduino:avr:nano:cpu=atmega328 --build-property "compiler.cpp.extra_flags=-DREMTLM_ROLE=ROLE_PSU -DLORA_CHANNEL=70" firmware/remtlm
+```
+
 ### Web dashboard
 
 The station service can also serve a live telemetry page, for a second computer, tablet or phone in the radio room. It runs on the shack PC itself, so there's no extra hardware, and everything goes over your existing WiFi: no Ethernet cable anywhere near the station.

@@ -3,6 +3,12 @@
 # Shared secret: same string in client.toml. Generate with:  python -m remkey.genkey
 secret = "CHANGE-ME-run-python-m-remkey-genkey"
 
+# Name of this system, only if you run more than one (say, a demo setup next to the
+# station): lower-case letters, digits and hyphens. It shows next to the
+# page's title. A named system can't use the cloud copy yet (it would overwrite the
+# original's data). Leave it out for the original.
+# system = "k2ua-demo"
+
 # 127.0.0.1 = reachable only through a local forwarder: Tailscale Serve
 #             (recommended; see docs/remote-access-tailscale-nordvpn.md) or an
 #             AnyDesk TCP tunnel. Nothing exposed on the LAN or router.
@@ -11,6 +17,7 @@ listen_host = "127.0.0.1"
 listen_port = 7373
 
 # The station Nano's COM port (Device Manager -> Ports). Not the SO2R+, not the 7610.
+# "" = telemetry only: no keyer and no remote clients (see demo.example.toml).
 keyer_port = "COM7"
 keyer_baud = 115200
 
