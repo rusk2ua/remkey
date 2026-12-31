@@ -19,6 +19,13 @@ firmware and the remtlm telemetry firmware each carry their own version.
   second system off the first one's channel. The default is still 77, so existing boards
   don't need reflashing. Channel 70 hasn't been tried on real boards yet.
 
+## 2026-12-31 (dashboard label)
+
+- The supply box card calls its DS18B20 reading "Box probe" instead of "supply box", which
+  looked like the air temperature in the Box environment card. A `box_temp_name` of your
+  own still shows as you wrote it; alerts, the chart and the client are unchanged.
+  Page only, no version change.
+
 ## 2026-12-14 (RK-302 Rev B)
 
 ### Hardware

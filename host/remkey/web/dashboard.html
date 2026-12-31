@@ -376,7 +376,8 @@ function render() {
     const rows = [
       ["Voltage range", valSpan(b.ok ? `${num(b.v_min)} – ${num(b.v_max)} V` : "—", vLow || vHigh)],
       ["Current peak", valSpan(b.ok ? `${num(b.i_max)} A` : "—", iHigh)],
-      [b.temp_name || "Box temperature", b.temp_c === null ? st("off", "no probe") : valSpan(`${num(b.temp_c, 1)} °C`, false, tHot)],
+      // the config default "supply box" is for alerts; in this card it reads like the box air
+      [!b.temp_name || b.temp_name === "supply box" ? "Box probe" : b.temp_name, b.temp_c === null ? st("off", "no probe") : valSpan(`${num(b.temp_c, 1)} °C`, false, tHot)],
       ["INA226", b.ok ? st("good", "OK") : st("bad", "not answering")],
     ];
     // readings dropped as RF pickup (negative current, wild voltage swing): the card
