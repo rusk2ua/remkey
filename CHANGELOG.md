@@ -5,6 +5,13 @@ firmware and the remtlm telemetry firmware each carry their own version.
 
 
 
+## 2026-12-31 (dashboard label)
+
+- The supply box card calls its DS18B20 reading "Box probe" instead of "supply box", which
+  looked like the air temperature in the Box environment card. A `box_temp_name` of your
+  own still shows as you wrote it; alerts, the chart and the client are unchanged.
+  Page only, no version change.
+
 ## 2026-12-14 (RK-302 Rev B)
 
 ### Hardware
