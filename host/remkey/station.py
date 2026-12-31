@@ -26,7 +26,7 @@ from .dashboard import Dashboard, Extremes, History
 from .elevzero import ElevZero, cal_key
 from .envarchive import EnvArchive
 from .sensors import Bme280Cal, Elevation, adxl_temp_c, dew_point_c, sea_level_hpa
-from .serial_link import BACK, LOST, FakeLink, KeyerLink, SerialLink
+from .serial_link import BACK, LOST, FakeLink, KeyerLink, NoKeyer, SerialLink
 from .telemetry import (
     BOX_NAMES,
     BOX_PSU,
@@ -766,13 +766,19 @@ class StationService:
         self.link.send("V")
 
     async def start(self) -> None:
-        self._init_keyer()
-        self.server = await asyncio.start_server(
-            self._handle_client, self.cfg.listen_host, self.cfg.listen_port, limit=P.MAX_LINE
-        )
+        if self.cfg.system:
+            log.info("system: %s", self.cfg.system)
+        if self.cfg.keyer_port:
+            self._init_keyer()
+            self.server = await asyncio.start_server(
+                self._handle_client, self.cfg.listen_host, self.cfg.listen_port, limit=P.MAX_LINE
+            )
+            addrs = ", ".join(str(s.getsockname()) for s in self.server.sockets)
+            log.info("listening on %s", addrs)
+        else:
+            # nothing to key: don't take clients, who would think they were on the air
+            log.info("telemetry only: no keyer_port, so no remote keying")
         self._hb_task = asyncio.create_task(self._keyer_heartbeat())
-        addrs = ", ".join(str(s.getsockname()) for s in self.server.sockets)
-        log.info("listening on %s", addrs)
         if self.cfg.dash_port:
             dash = Dashboard(self, self.cfg.dash_host, self.cfg.dash_port, self.cfg.dash_allow,
                              self.cfg.dash_hostnames)
@@ -1017,7 +1023,13 @@ class StationService:
 
 async def _amain(cfg: StationConfig, dry_run: bool) -> None:
     loop = asyncio.get_running_loop()
-    link: KeyerLink = FakeLink() if dry_run else SerialLink(cfg.keyer_port, cfg.keyer_baud, loop)
+    link: KeyerLink
+    if not cfg.keyer_port:
+        link = NoKeyer()
+    elif dry_run:
+        link = FakeLink()
+    else:
+        link = SerialLink(cfg.keyer_port, cfg.keyer_baud, loop)
     tlm_link: KeyerLink | None = None
     if cfg.tlm_port and not dry_run:
         tlm_link = SerialLink(cfg.tlm_port, cfg.tlm_baud, loop, keep_boot=True)

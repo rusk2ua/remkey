@@ -154,6 +154,19 @@ class SerialLink:
             pass
 
 
+class NoKeyer:
+    """Stands in for the keyer on a telemetry-only system (keyer_port = ""): drops everything."""
+
+    def send(self, line: str) -> None:
+        pass
+
+    def set_handler(self, handler: Callable[[str], None]) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
 class FakeLink:
     """In-memory keyer for tests and --dry-run. Records everything sent.
 

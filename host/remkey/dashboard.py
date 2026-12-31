@@ -568,7 +568,8 @@ def build_state(svc, public: bool = False) -> dict:
     sess = svc.session
     st: dict[str, Any] = {
         "now": now,
-        "station": None if public else {
+        "system": cfg.system,
+        "station": None if public or not cfg.keyer_port else {
             "client": bool(sess), "client_peer": str(sess.peer[0]) if sess and sess.peer else None,
             "ptt": svc.ptt, "releasing": svc.releasing, "wpm": svc.wpm},
         "limits": {"v_min_alert": cfg.v_min_alert, "v_max_alert": cfg.v_max_alert,

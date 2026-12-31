@@ -80,6 +80,11 @@ static void boot() {
   sim.now = 0;
   setup();
   collect();
+  char want[48];
+  snprintf(want, sizeof(want), "ch=%d freq_khz=%lu", LORA_CHANNEL, 850125UL + 1000UL * LORA_CHANNEL);
+  if (Serial.out.find("C:ok") != std::string::npos)      // some tests start with a silent module
+    CHECK(e220.cfg.CHAN == LORA_CHANNEL && Serial.out.find(want) != std::string::npos,
+          "E220 set to channel %d and reported: %s", LORA_CHANNEL, Serial.out.c_str());
 }
 
 #if REMTLM_ROLE == ROLE_PSU

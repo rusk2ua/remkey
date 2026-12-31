@@ -24,8 +24,15 @@
 //
 // E220-900T22D frequency = 850.125 MHz + channel.  Channel 77 = 927.125 MHz:
 // top of the US 902-928 MHz band, ~24 MHz clear of 902-903 weak-signal work.
+//
+// Every packet carries the callsign but no system name, so a base logs whatever it
+// hears on its channel. Two systems within range of each other need different
+// channels: build every board of the second one with -DLORA_CHANNEL=70 (920.125 MHz),
+// for example. Stay within 52-77 to stay inside 902-928 MHz.
 // ---------------------------------------------------------------------------
+#ifndef LORA_CHANNEL
 #define LORA_CHANNEL     77
+#endif
 #define LORA_CFG_TRIES    5        // configuration read/write attempts at boot
 #define LORA_CFG_RETRY_MS 300      // between attempts
 #define LORA_CFG_LATER_MS 30000UL  // base: try again this often if all attempts failed

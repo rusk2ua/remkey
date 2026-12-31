@@ -5,6 +5,9 @@ __pycache__/
 .pio/
 host/station.toml
 host/client.toml
+host/demo.toml
+host/demo-tlm.csv
+host/demo-env-archive/
 *.log
 tests/firmware_sim/sim_*
 !tests/firmware_sim/sim_test.cpp

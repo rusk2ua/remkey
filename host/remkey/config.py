@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+# Shown on the page; kept plain so it can also serve as a folder name or in a web address.
+SYSTEM_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+
 
 @dataclass
 class StationConfig:
     secret: str = ""
+    system: str = ""                 # name of this system, e.g. "k2ua-demo"; "" = the original one
     listen_host: str = "0.0.0.0"     # 127.0.0.1 if you only use an AnyDesk tunnel
     listen_port: int = 7373
-    keyer_port: str = "COM7"
+    keyer_port: str = "COM7"         # "" = telemetry only: no keyer, no remote clients
     keyer_baud: int = 115200
     heartbeat_timeout_s: float = 3.0  # no client traffic this long -> PTT off, flush
     ptt_hang_ms: int = 2000           # after PTT off: finish queued CW, then hold PTT this long
@@ -118,6 +123,15 @@ def _load(cls, path: str | Path):
 
 def load_station(path: str | Path) -> StationConfig:
     cfg = _load(StationConfig, path)
+    if cfg.system and not SYSTEM_NAME.fullmatch(cfg.system):
+        raise ValueError(f"{path}: system must be lower-case letters, digits and hyphens, up to 32, "
+                         f"starting with a letter or digit (like \"k2ua-demo\"), not {cfg.system!r}")
+    if cfg.system and cfg.cloud_bucket:
+        # uploads all go to data/ in the bucket, which belongs to the original system
+        raise ValueError(f"{path}: a system with a name can't use the cloud copy yet: it would overwrite "
+                         "the original system's data. Remove system or cloud_bucket")
+    if not cfg.keyer_port and not cfg.tlm_port:
+        raise ValueError(f"{path}: set keyer_port, tlm_port or both (both are empty: nothing to run)")
     from .sensors import parse_axis
     parse_axis(cfg.elev_axis)                     # raises ValueError with a readable message
     for pt in cfg.elev_cal:
