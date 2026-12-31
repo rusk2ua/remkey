@@ -18,6 +18,11 @@ tlm_port = "/dev/cu.usbserial-XXXX"   # the base Nano:  ls /dev/cu.*
 temp_names = ["tower probe", "probe 2"]
 temp_warn_c = 30.0                    # low, so a warm hand on the probe sets off the alert
 
+# The supply box, if the demo has one: alert limits in volts for whatever feeds it
+# (0 = off; on USB alone it measures about 0 V)
+v_min_alert = 0.0
+v_max_alert = 0.0
+
 # Its own files, apart from the real system's
 log_file = "demo-station.log"
 tlm_csv = "demo-tlm.csv"

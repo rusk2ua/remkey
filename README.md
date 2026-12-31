@@ -749,6 +749,7 @@ A tower board without an MKU 10 G5 also wants `-DLOCK_MONITOR=0`, so it doesn't 
 ```
 arduino-cli compile -b arduino:avr:nano:cpu=atmega328 --build-property "compiler.cpp.extra_flags=-DREMTLM_ROLE=ROLE_TOWER -DLORA_CHANNEL=70 -DPTT_SENSE=0 -DLOCK_MONITOR=0" firmware/remtlm
 arduino-cli compile -b arduino:avr:nano:cpu=atmega328 --build-property "compiler.cpp.extra_flags=-DREMTLM_ROLE=ROLE_BASE -DLORA_CHANNEL=70" firmware/remtlm
+arduino-cli compile -b arduino:avr:nano:cpu=atmega328 --build-property "compiler.cpp.extra_flags=-DREMTLM_ROLE=ROLE_PSU -DLORA_CHANNEL=70" firmware/remtlm
 ```
 
 ### Web dashboard
